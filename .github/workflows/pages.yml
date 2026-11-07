@@ -21,19 +21,32 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout latest
         uses: actions/checkout@v4
+        with:
+          path: latest_src
+
+      - name: Checkout pinned commit for root
+        uses: actions/checkout@v4
+        with:
+          ref: 6f03450d1f1337bc4b4712b896aa9b82512e91fd
+          path: root_src
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
+
       - name: Prepare site files
         run: |
-          mkdir -p _site
-          cp -r index.html app.js manifest.json sitemap.xml sw.js icons docs _site/
+          mkdir -p _site/latest
+          cp -r root_src/index.html root_src/app.js root_src/manifest.json root_src/sitemap.xml root_src/sw.js root_src/icons root_src/docs _site/
+          cp -r latest_src/index.html latest_src/app.js latest_src/manifest.json latest_src/sitemap.xml latest_src/sw.js latest_src/icons latest_src/docs _site/latest/
           touch _site/.nojekyll
+
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
