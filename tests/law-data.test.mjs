@@ -129,15 +129,85 @@ function setupMemory(t) {
   const cache = {
     match: async url => entries.get(url)?.clone(),
     put: async (url, response) => { entries.set(url, response.clone()); },
-    delete: async url => entries.delete(url),
+    delete: async url => entries.delete(typeof url === "string" ? url : url.url),
+    keys: async () => [...entries.keys()].map(url => new Request(url)),
   };
   setup(t, cache);
   globalThis.localStorage = {
     getItem: key => store.get(key) ?? null,
     setItem: (key, value) => store.set(key, value),
   };
-  return { store };
+  return { store, cache };
 }
+
+test("deleting a revision removes its current and dated indexes while keeping other indexes", async t => {
+  const { store } = setupMemory(t);
+  const { fetchLawData, deleteCachedLawData } = await loadLawData();
+  const lawId = "123AC0000000001";
+  await fetchLawData(lawId, null, { requireCacheWrite: true });
+  await fetchLawData(lawId, "2020-01-01", { requireCacheWrite: true });
+  const otherLawId = "123AC0000000002";
+  const otherRevision = `${otherLawId}_20260101`;
+  globalThis.fetch.mock.mockImplementation(async () => new Response(JSON.stringify({
+    revision_info: { law_revision_id: otherRevision }, law_full_text: {},
+  })));
+  await fetchLawData(otherLawId, null, { requireCacheWrite: true });
+  await deleteCachedLawData(revisionId);
+  assert.deepEqual(JSON.parse(store.get("law-latest-revision-index")), { [otherLawId]: otherRevision });
+  assert.deepEqual(JSON.parse(store.get("law-dated-revision-index")), {});
+});
+
+test("trimming removes indexes for discarded bodies and keeps retained ones", async t => {
+  const { store } = setupMemory(t);
+  const { fetchLawData, trimUnusedCache } = await loadLawData();
+  const lawId = "123AC0000000001";
+  await fetchLawData(lawId, null, { requireCacheWrite: true });
+  await fetchLawData(lawId, "2020-01-01", { requireCacheWrite: true });
+  store.set("law-view-history", JSON.stringify([{ id: revisionId }]));
+  await trimUnusedCache();
+  assert.equal(JSON.parse(store.get("law-latest-revision-index"))[lawId], revisionId);
+  store.set("law-view-history", "[]");
+  await trimUnusedCache();
+  assert.deepEqual(JSON.parse(store.get("law-latest-revision-index")), {});
+  assert.deepEqual(JSON.parse(store.get("law-dated-revision-index")), {});
+});
+
+test("a write in another tab is serialized with cache deletion", async t => {
+  const { store, cache } = setupMemory(t);
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let queue = Promise.resolve();
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
+    locks: { request: (_name, callback) => {
+      const result = queue.then(callback);
+      queue = result.catch(() => {});
+      return result;
+    } },
+  } });
+  t.after(() => {
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+    else delete globalThis.navigator;
+  });
+
+  const writing = deferred();
+  const started = deferred();
+  const put = cache.put;
+  cache.put = async (...args) => { started.resolve(); await writing.promise; await put(...args); };
+  const firstTab = await loadLawData();
+  const secondTab = await loadLawData();
+  const lawId = "123AC0000000001";
+  await firstTab.fetchLawData(lawId, "2020-01-01");
+  await started.promise;
+  const deletion = secondTab.deleteCachedLawData("another_revision");
+  let deletionFinished = false;
+  deletion.then(() => { deletionFinished = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(deletionFinished, false);
+  writing.resolve();
+  await deletion;
+  assert.equal(JSON.parse(store.get("law-dated-revision-index"))[lawId]["2020-01-01"], revisionId);
+  globalThis.fetch.mock.mockImplementation(async () => { throw new Error("offline"); });
+  assert.equal((await firstTab.fetchLawData(lawId, "2020-01-01")).revision_info.law_revision_id, revisionId);
+});
 
 test("dated and current requests have separate cached mappings and work offline", async t => {
   const { store } = setupMemory(t);

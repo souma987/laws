@@ -6,7 +6,18 @@ const LAW_REVISION_INDEX_KEY = "law-latest-revision-index";
 const DATED_REVISION_INDEX_KEY = "law-dated-revision-index";
 const VIEW_HISTORY_KEY = "law-view-history";
 const PINNED_LAWS_KEY = "law-pinned-laws";
-const pendingCacheWrites = new Set();
+let cacheMutationQueue = Promise.resolve();
+
+// Cache Storage and localStorage are shared between tabs but have no shared transaction.
+function withCacheMutationLock(callback) {
+  const run = () => globalThis.navigator?.locks
+    ? globalThis.navigator.locks.request("law-text-cache-mutation", callback)
+    : callback();
+  const result = cacheMutationQueue.then(run);
+  cacheMutationQueue = result.catch(() => {});
+  return result;
+}
+
 export const MAX_VIEW_HISTORY = 15;
 const RETAINED_LAW_IDS = [
   "321CONSTITUTION",
@@ -155,21 +166,16 @@ export async function fetchLawData(targetId, asof, { requireCacheWrite = false }
 
   if (requireCacheWrite && cache && !cacheResponse) throw new Error("法令本文をキャッシュできませんでした。");
 
-  if (!isRevision && data && !data.error && data.law_full_text && data.revision_info?.law_revision_id) {
-    setIndexedRevision(targetId, asof, data.revision_info.law_revision_id);
-  }
-
   if (cacheResponse && data && !data.error && data.law_full_text) {
     const revisionId = data.revision_info?.law_revision_id || (isRevision ? targetId : null);
     if (revisionId) {
-      const write = { revisionId, promise: null };
-      write.promise = Promise.resolve()
-        .then(() => cache.put(lawDataUrl(revisionId), cacheResponse))
+      const write = withCacheMutationLock(async () => {
+        await cache.put(lawDataUrl(revisionId), cacheResponse);
+        if (!isRevision) setIndexedRevision(targetId, asof, revisionId);
+      })
         .then(() => true)
-        .catch(error => { console.warn("Failed to save law cache:", error); return false; })
-        .finally(() => pendingCacheWrites.delete(write));
-      pendingCacheWrites.add(write);
-      if (requireCacheWrite && !await write.promise) throw new Error("法令本文をキャッシュできませんでした。");
+        .catch(error => { console.warn("Failed to save law cache:", error); return false; });
+      if (requireCacheWrite && !await write) throw new Error("法令本文をキャッシュできませんでした。");
     }
   }
 
@@ -193,46 +199,50 @@ export async function refreshIndexedRevision(targetId, lawId, asof, currentRevis
       throw new Error("法令本文を更新できませんでした。");
     }
   }
-  setIndexedRevision(targetId, asof, revisionId);
+  await withCacheMutationLock(async () => {
+    if (!("caches" in window)) return;
+    const cache = await caches.open(CACHE_NAME);
+    if (await cache.match(lawDataUrl(revisionId))) setIndexedRevision(targetId, asof, revisionId);
+  });
   return revision;
 }
 
 export async function trimUnusedCache() {
   if (!("caches" in window)) return;
   try {
-    await Promise.all([...pendingCacheWrites].map(write => write.promise));
-    const pinned = readPinnedLaws();
-    const history = readViewHistory();
-    const index = readRevisionIndex();
-    const indexedRevisionIds = RETAINED_LAW_IDS.map(id => index[id]);
-    const retainedIds = new Set(
-      [...pinned, ...history].map(entry => entry.id)
-        .concat(indexedRevisionIds)
-        .filter(Boolean)
-    );
-    const cache = await caches.open(CACHE_NAME);
-    const requests = await cache.keys();
-    for (const req of requests) {
-      if (!req.url.startsWith(API)) continue;
-      const target = req.url.slice(API.length).split("?")[0];
-      const id = decodeURIComponent(target);
-      if (!retainedIds.has(id)) {
-        await cache.delete(req);
+    await withCacheMutationLock(async () => {
+      const pinned = readPinnedLaws();
+      const history = readViewHistory();
+      const index = readRevisionIndex();
+      const indexedRevisionIds = RETAINED_LAW_IDS.map(id => index[id]);
+      const retainedIds = new Set(
+        [...pinned, ...history].map(entry => entry.id)
+          .concat(indexedRevisionIds)
+          .filter(Boolean)
+      );
+      const cache = await caches.open(CACHE_NAME);
+      const requests = await cache.keys();
+      for (const req of requests) {
+        if (!req.url.startsWith(API)) continue;
+        const target = req.url.slice(API.length).split("?")[0];
+        const id = decodeURIComponent(target);
+        if (!retainedIds.has(id)) {
+          await cache.delete(req);
+        }
       }
-    }
-    await pruneIndexesForCachedBodies(cache);
+      await pruneIndexesForCachedBodies(cache);
+    });
   } catch { /* Ignore cache trimming errors */ }
 }
 
 export async function deleteCachedLawData(revisionId) {
   if (!("caches" in window) || !revisionId) return;
   try {
-    await Promise.all([...pendingCacheWrites]
-      .filter(write => write.revisionId === revisionId)
-      .map(write => write.promise));
-    const cache = await caches.open(CACHE_NAME);
-    await cache.delete(lawDataUrl(revisionId));
-    await pruneIndexesForCachedBodies(cache);
+    await withCacheMutationLock(async () => {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.delete(lawDataUrl(revisionId));
+      await pruneIndexesForCachedBodies(cache);
+    });
   } catch { /* Ignore cache deletion errors */ }
 }
 
