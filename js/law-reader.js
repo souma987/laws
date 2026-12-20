@@ -9,6 +9,7 @@ import { renderLaw, textOf } from "./law-renderer.js";
 
 const status = document.querySelector("#status");
 const content = document.querySelector("#content");
+const tocPanel = document.querySelector("#toc-panel");
 const previousMarkerButton = document.querySelector("#previous-marker");
 const nextMarkerButton = document.querySelector("#next-marker");
 const markerHistory = [location.hash || "#title"];
@@ -111,16 +112,13 @@ function scrollRightPanelTo(target, behavior = "smooth") {
   return true;
 }
 
-function centerInScrollArea(scrollArea, target) {
+function centerInScrollArea(scrollArea, target, { onlyIfOutside = false } = {}) {
   if (!target) return;
   const areaTop = scrollArea.getBoundingClientRect().top + scrollArea.clientTop;
+  const areaHeight = scrollArea.clientHeight;
   const targetRect = target.getBoundingClientRect();
-  scrollArea.scrollTop += targetRect.top - areaTop + (targetRect.height - scrollArea.clientHeight) / 2;
-}
-
-function scrollActiveTocIntoView() {
-  const panel = document.querySelector("#toc-panel");
-  centerInScrollArea(panel, panel.querySelector('.toc-link[aria-current="location"]'));
+  if (onlyIfOutside && targetRect.top >= areaTop && targetRect.bottom <= areaTop + areaHeight) return;
+  scrollArea.scrollTop += targetRect.top - areaTop + (targetRect.height - areaHeight) / 2;
 }
 
 document.querySelector("#mobile-bar-nav").addEventListener("click", event => {
@@ -133,8 +131,8 @@ document.querySelector("#mobile-bar-nav").addEventListener("click", event => {
   }
   setSheet(name);
   if (name === "toc") {
-    updateActiveTocItem(); // recompute underline now that the panel is visible
-    scrollActiveTocIntoView();
+    updateActiveTocItem({ refresh: true });
+    centerInScrollArea(tocPanel, activeTocLink);
   } else {
     const scrollArea = document.querySelector("#right-scroll");
     scrollArea.scrollTop = 0;
@@ -596,8 +594,7 @@ rightRailToggle.addEventListener("click", () => {
     localStorage.setItem(RIGHT_RAIL_COLLAPSED_KEY, collapsed ? "1" : "0");
   } catch { /* Keep the current page usable when storage is unavailable. */ }
   // 本文の幅が変わり見出しの高さも変わり得るので、目次の現在位置を再計算する
-  threshold = -1;
-  updateActiveTocItem();
+  refreshTocLayout();
 });
 
 applyRightRailCollapsed(readRightRailCollapsed());
@@ -674,74 +671,95 @@ async function loadAmendmentHistory(lawId, currentRevisionId, currentRevisionSta
   }
 }
 
+let tocEntries = [];
+let tocIsInDocumentOrder = true;
+let activeTocLink = null;
 let threshold = -1;
-function updateActiveTocItem() {
-  const links = [...document.querySelectorAll("#toc-list .toc-link")];
 
-  if (threshold === -1) {
-    const h3Sample = document.querySelector("h3");
-
-    // Calculate dynamic threshold from sticky h3 metrics
-    if (h3Sample) {
-      const style = getComputedStyle(h3Sample);
-      const topOffset = parseFloat(style.top) || 0; // should be 0.5rem
-      const h3Height = h3Sample.getBoundingClientRect().height;
-      const bottomMargin = topOffset; // should be 0.5rem to match #content section.law-article margin
-
-      threshold = topOffset + h3Height + bottomMargin;
-
-      // Update CSS scroll-margin-top variable dynamically
-      content.style.setProperty("--scroll-margin-offset", `${threshold}px`);
-    }
-  }
-
-  if (!links.length) return;
-
-  let active = null;
-  for (const link of links) {
-    const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
-    if (target && target.getBoundingClientRect().top <= threshold + 2) active = link;
-    else if (target) break;
-  }
-
-  links.forEach(link => {
-    if (link === active) link.setAttribute("aria-current", "location");
-    else link.removeAttribute("aria-current");
-  });
-
-  if (active) {
-    const number = active.querySelector(".toc-number");
-    const heading = active.querySelector(".toc-heading");
-    const linkRect = active.getBoundingClientRect();
-    const numberRect = number?.getBoundingClientRect();
-    active.style.setProperty(
-      "--toc-active-line-left",
-      `${numberRect ? numberRect.left - linkRect.left : 0}px`
-    );
-
-    const supplementaryEntry = active.closest(".toc-supplementary-provision");
-    let headingRight = null;
-    if (supplementaryEntry && heading) {
-      const range = document.createRange();
-      range.selectNodeContents(heading);
-      const textRects = [...range.getClientRects()];
-      if (textRects.length) headingRight = Math.max(...textRects.map(rect => rect.right));
-    }
-    active.style.setProperty(
-      "--toc-active-line-right",
-      `${headingRight === null ? 0 : linkRect.right - headingRight}px`
-    );
-  }
+function indexTocEntries() {
+  tocEntries = [...tocPanel.querySelectorAll("#toc-list .toc-link")].map(link => ({
+    link,
+    target: document.getElementById(decodeURIComponent(link.hash.slice(1))),
+  })).filter(entry => entry.target);
+  tocIsInDocumentOrder = tocEntries.every(({ target }, index) =>
+    index === 0 || !(tocEntries[index - 1].target.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_PRECEDING)
+  );
 }
 
-window.addEventListener("scroll", updateActiveTocItem, { passive: true });
+function updateTocThreshold() {
+  const heading = content.querySelector("h3");
+  if (!heading) return;
+  const topOffset = parseFloat(getComputedStyle(heading).top) || 0;
+  threshold = heading.getBoundingClientRect().height + 2 * topOffset;
+  content.style.setProperty("--scroll-margin-offset", `${threshold}px`);
+}
+
+function refreshTocLayout() {
+  updateTocThreshold();
+  updateActiveTocItem({ refresh: true });
+}
+
+function findActiveTocLink() {
+  const cutoff = threshold + 2;
+  if (!tocIsInDocumentOrder) {
+    // Preserve the first-heading-below cutoff when a document orders entries differently.
+    const firstBelow = tocEntries.findIndex(({ target }) => target.getBoundingClientRect().top > cutoff);
+    return tocEntries[(firstBelow === -1 ? tocEntries.length : firstBelow) - 1]?.link ?? null;
+  }
+
+  let first = 0;
+  let end = tocEntries.length;
+  while (first < end) {
+    const middle = Math.floor((first + end) / 2);
+    if (tocEntries[middle].target.getBoundingClientRect().top <= cutoff) first = middle + 1;
+    else end = middle;
+  }
+  return tocEntries[first - 1]?.link ?? null;
+}
+
+function isTocVisible() {
+  return tocEntries.length > 0 && (!mobileQuery.matches || document.body.dataset.sheet === "toc");
+}
+
+function updateActiveTocItem({ refresh = false } = {}) {
+  if (!isTocVisible()) return;
+  const active = findActiveTocLink();
+  if (active !== activeTocLink) {
+    activeTocLink?.removeAttribute("aria-current");
+    active?.setAttribute("aria-current", "location");
+    activeTocLink = active;
+  } else if (!refresh) {
+    return;
+  }
+  if (!active) return;
+
+  const linkRect = active.getBoundingClientRect();
+  const numberRect = active.querySelector(".toc-number")?.getBoundingClientRect();
+  const heading = active.querySelector(".toc-heading");
+  let headingRight = null;
+  if (heading && active.closest(".toc-supplementary-provision")) {
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    const textRects = [...range.getClientRects()];
+    if (textRects.length) headingRight = Math.max(...textRects.map(rect => rect.right));
+  }
+  if (!mobileQuery.matches) centerInScrollArea(tocPanel, active, { onlyIfOutside: true });
+  active.style.setProperty("--toc-active-line-left", `${numberRect ? numberRect.left - linkRect.left : 0}px`);
+  active.style.setProperty("--toc-active-line-right", `${headingRight === null ? 0 : linkRect.right - headingRight}px`);
+}
+
+let tocScrollFrame = 0;
+window.addEventListener("scroll", () => {
+  if (tocScrollFrame || !isTocVisible()) return;
+  tocScrollFrame = requestAnimationFrame(() => {
+    tocScrollFrame = 0;
+    updateActiveTocItem();
+  });
+}, { passive: true });
 let resizeTimer;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    threshold = -1;
-    updateActiveTocItem();
-  }, 250);
+  resizeTimer = setTimeout(refreshTocLayout, 250);
 });
 
 export async function openLawReader(lawId, pendingLawData, setPageMetadata) {
@@ -769,12 +787,14 @@ export async function openLawReader(lawId, pendingLawData, setPageMetadata) {
       );
     }
     renderLaw(data.law_full_text, data.law_info?.law_num || "", content);
+    indexTocEntries();
     status.hidden = true;
     content.hidden = false;
     const target = decodeURIComponent(location.hash.slice(1));
     requestAnimationFrame(() => {
-      updateActiveTocItem();
+      updateTocThreshold();
       if (target) document.getElementById(target)?.scrollIntoView();
+      updateActiveTocItem();
     });
   } catch (error) {
     status.classList.add("error");
