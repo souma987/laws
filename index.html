@@ -167,8 +167,10 @@
     #search-page { max-width: 48rem; margin: 4rem auto; }
     #settings { margin: 0 0 1.5rem; }
     #settings summary { cursor: pointer; }
-    #settings p { display: flex; align-items: center; justify-content: space-between; margin: 0.5rem 0 0; padding: 0.75rem 1rem; border: 1px solid #aeb7bd; }
+    #settings-content { margin: 0.5rem 0 0; border: 1px solid #aeb7bd; }
+    #settings p { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 0.75rem 1rem; }
     #settings label { margin-right: 1rem; }
+    #app-revision { min-width: 0; margin-left: 1rem; overflow-wrap: anywhere; }
     #theme-select { font: inherit; }
     #search-page form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
     #search-page label { grid-column: 1 / -1; font-weight: 700; }
@@ -376,11 +378,14 @@
         <section id="search-page">
           <details id="settings">
             <summary>設定</summary>
-            <p><label for="theme-select">テーマ</label><select id="theme-select">
-              <option value="system">端末の設定に合わせる</option>
-              <option value="light">ライト</option>
-              <option value="dark">ダーク</option>
-            </select></p>
+            <div id="settings-content">
+              <p><label for="theme-select">テーマ</label><select id="theme-select">
+                <option value="system">端末の設定に合わせる</option>
+                <option value="light">ライト</option>
+                <option value="dark">ダーク</option>
+              </select></p>
+              <p><strong>リビジョン</strong><code id="app-revision">development</code></p>
+            </div>
           </details>
           <form id="law-search">
             <label for="search-query">法令を検索</label>

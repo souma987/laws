@@ -42,6 +42,9 @@ jobs:
           cp -r latest_src/index.html latest_src/app.js latest_src/js latest_src/manifest.json latest_src/sitemap.xml latest_src/sw.js latest_src/icons latest_src/docs _site/latest/
           test -f _site/latest/js/settings.js
           grep -Fq '${BASE_PATH}/js/settings.js' _site/latest/sw.js
+          revision="$(git -C latest_src rev-parse --short=7 HEAD)"
+          sed -i "s|<code id=\"app-revision\">development</code>|<code id=\"app-revision\">${revision}</code>|" _site/latest/index.html
+          grep -Fq "<code id=\"app-revision\">${revision}</code>" _site/latest/index.html
           deployment_id="pages-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           sed -i "s/^const DEPLOYMENT_ID = '';$/const DEPLOYMENT_ID = '${deployment_id}';/" _site/latest/sw.js
           grep -Fxq "const DEPLOYMENT_ID = '${deployment_id}';" _site/latest/sw.js
