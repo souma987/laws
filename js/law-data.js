@@ -37,6 +37,49 @@ function writeRevisionIndex(index, key = LAW_REVISION_INDEX_KEY) {
   } catch { /* Storage might be unavailable or full */ }
 }
 
+function pruneRevisionIndexes(cachedRevisionIds) {
+  const latestIndex = readRevisionIndex();
+  let latestChanged = false;
+  for (const [lawId, revisionId] of Object.entries(latestIndex)) {
+    if (typeof revisionId === "string" && !cachedRevisionIds.has(revisionId)) {
+      delete latestIndex[lawId];
+      latestChanged = true;
+    }
+  }
+  if (latestChanged) writeRevisionIndex(latestIndex);
+
+  const datedIndex = readRevisionIndex(DATED_REVISION_INDEX_KEY);
+  let datedChanged = false;
+  for (const [lawId, dates] of Object.entries(datedIndex)) {
+    if (!dates || typeof dates !== "object" || Array.isArray(dates)) continue;
+    let lawChanged = false;
+    for (const [date, revisionId] of Object.entries(dates)) {
+      if (typeof revisionId === "string" && !cachedRevisionIds.has(revisionId)) {
+        delete dates[date];
+        lawChanged = true;
+      }
+    }
+    if (lawChanged) {
+      if (Object.keys(dates).length === 0) delete datedIndex[lawId];
+      datedChanged = true;
+    }
+  }
+  if (datedChanged) writeRevisionIndex(datedIndex, DATED_REVISION_INDEX_KEY);
+}
+
+async function pruneIndexesForCachedBodies(cache) {
+  const requests = await cache.keys();
+  const cachedRevisionIds = new Set();
+  for (const request of requests) {
+    if (!request.url.startsWith(API)) continue;
+    const target = request.url.slice(API.length).split("?")[0];
+    try {
+      cachedRevisionIds.add(decodeURIComponent(target));
+    } catch { /* Ignore malformed cache keys */ }
+  }
+  pruneRevisionIndexes(cachedRevisionIds);
+}
+
 function setIndexedRevision(lawId, asof, revisionId) {
   if (!lawId || !revisionId) return;
   const key = asof ? DATED_REVISION_INDEX_KEY : LAW_REVISION_INDEX_KEY;
@@ -177,6 +220,7 @@ export async function trimUnusedCache() {
         await cache.delete(req);
       }
     }
+    await pruneIndexesForCachedBodies(cache);
   } catch { /* Ignore cache trimming errors */ }
 }
 
@@ -188,6 +232,7 @@ export async function deleteCachedLawData(revisionId) {
       .map(write => write.promise));
     const cache = await caches.open(CACHE_NAME);
     await cache.delete(lawDataUrl(revisionId));
+    await pruneIndexesForCachedBodies(cache);
   } catch { /* Ignore cache deletion errors */ }
 }
 
