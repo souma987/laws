@@ -3,7 +3,7 @@ const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, '');
 const CACHE_PREFIX = `laws-pwa:${BASE_PATH}/:`;
 // GitHub Pagesの配信成果物でのみ設定する。
 const DEPLOYMENT_ID = '';
-const CACHE_NAME = `${CACHE_PREFIX}${DEPLOYMENT_ID || 'v7'}`;
+const CACHE_NAME = `${CACHE_PREFIX}${DEPLOYMENT_ID || 'v8'}`;
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 
 // キャッシュ対象のリソース
@@ -55,29 +55,29 @@ self.addEventListener('activate', (event) => {
 });
 
 async function loadAsset(event, url) {
-  const cache = await caches.open(CACHE_NAME);
-  if (!IS_LOCAL) {
-    const cachedResponse = await cache.match(url);
-    if (cachedResponse) return cachedResponse;
-  }
-
-  let response;
+  let cache;
+  let cachedResponse;
   try {
-    response = await fetch(event.request, IS_LOCAL ? { cache: 'reload' } : undefined);
+    cache = await caches.open(CACHE_NAME);
+    cachedResponse = await cache.match(url);
   } catch (error) {
-    if (IS_LOCAL) {
-      const cachedResponse = await cache.match(url);
-      if (cachedResponse) return cachedResponse;
-    }
-    throw error;
+    console.warn('Failed to read cached asset:', url, error);
   }
 
-  if (response.status === 200 && response.type === 'basic') {
-    event.waitUntil(cache.put(url, response.clone()).catch((error) => {
-      console.warn('Failed to cache asset:', url, error);
-    }));
-  }
-  return response;
+  const networkResponse = fetch(event.request, { cache: 'no-cache' });
+  const update = networkResponse.then((response) => {
+    if (cache && response.status === 200 && response.type === 'basic') {
+      return cache.put(url, response.clone()).catch((error) => {
+        console.warn('Failed to cache asset:', url, error);
+      });
+    }
+  });
+  event.waitUntil(update.catch(() => {}));
+  if (!IS_LOCAL && cachedResponse) return cachedResponse;
+  return networkResponse.catch((error) => {
+    if (cachedResponse) return cachedResponse;
+    throw error;
+  });
 }
 
 self.addEventListener('fetch', (event) => {
