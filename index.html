@@ -3,6 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <script>
+  (() => {
+    let theme = 'system';
+    try {
+      const saved = localStorage.getItem('laws-theme');
+      if (['system', 'light', 'dark'].includes(saved)) theme = saved;
+    } catch (_) { /* Use the system setting when storage is unavailable. */ }
+    document.documentElement.dataset.theme = theme === 'system'
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
+  })();
+  </script>
   <meta name="description" content="日本の法令を検索・閲覧できます。法令名や法令番号から探し、条文と改正履歴を確認できます。パソコン、スマホ、アプリに対応しています。">
   <meta name="robots" content="index,follow">
   <meta name="theme-color" content="#a5222f">
@@ -154,6 +165,11 @@
     html:not(.law-reader-page) .reader-title,
     html:not(.law-reader-page) #status:not(.error) { display: none; }
     #search-page { max-width: 48rem; margin: 4rem auto; }
+    #settings { margin: 0 0 1.5rem; }
+    #settings summary { cursor: pointer; }
+    #settings p { display: flex; align-items: center; justify-content: space-between; margin: 0.5rem 0 0; padding: 0.75rem 1rem; border: 1px solid #aeb7bd; }
+    #settings label { margin-right: 1rem; }
+    #theme-select { font: inherit; }
     #search-page form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
     #search-page label { grid-column: 1 / -1; font-weight: 700; }
     #search-query { flex: 1; min-width: 0; padding: 0.75rem; font: inherit; }
@@ -305,6 +321,24 @@
       #content .law-table-scroll-inner > .law-table-two-column { table-layout: auto; }
       #mobile-bar #article-jump-controls > button[type="submit"] { display: none; }
     }
+    html[data-theme="dark"] { color-scheme: dark; background: #181a1b; color: #e8e6e3; }
+    html[data-theme="dark"] a { color: #a9c7ff; }
+    html[data-theme="dark"] #right-nav,
+    html[data-theme="dark"] #content h3,
+    html[data-theme="dark"] #mobile-bar:not([hidden]),
+    html[data-theme="dark"] #toc-panel,
+    html[data-theme="dark"] #right-rail { background: #181a1b; }
+    html[data-theme="dark"] .search-hit-count,
+    html[data-theme="dark"] #content .law-parenthetical { color: #b4bac3; }
+    html[data-theme="dark"] #content .law-quotation,
+    html[data-theme="dark"] #content .law-quotation .law-parenthetical,
+    html[data-theme="dark"] #content .article-heading strong[data-article-number] { color: #e8e6e3; }
+    html[data-theme="dark"] #content .article-heading,
+    html[data-theme="dark"] #toc-list .toc-link[aria-current="location"],
+    html[data-theme="dark"] #right-rail .metadata-status-not-current dd { color: #ff9da5; }
+    html[data-theme="dark"] #toc-list .toc-link[aria-current="location"]::after { border-color: #ff9da5; }
+    html[data-theme="dark"] ::highlight(article-search-hit) { background-color: #75611b; color: #fff; }
+    html[data-theme="dark"] ::highlight(article-search-current) { background-color: #a45613; color: #fff; }
   </style>
 </head>
 <body>
@@ -340,6 +374,14 @@
         <h1 id="title"><span class="search-title">法令検索</span><span class="reader-title">いつでも法令閲覧</span></h1>
         <p id="status" role="status" aria-live="polite">読み込んでいます…</p>
         <section id="search-page">
+          <details id="settings">
+            <summary>設定</summary>
+            <p><label for="theme-select">テーマ</label><select id="theme-select">
+              <option value="system">端末の設定に合わせる</option>
+              <option value="light">ライト</option>
+              <option value="dark">ダーク</option>
+            </select></p>
+          </details>
           <form id="law-search">
             <label for="search-query">法令を検索</label>
             <input id="search-query" type="search" name="search" placeholder="法令名、法令番号、法令ID" required>

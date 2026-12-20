@@ -1,3 +1,7 @@
+import { setupTheme } from "./js/settings.js";
+
+setupTheme();
+
 function setPageMetadata(title, description) {
   document.title = title;
   document.querySelector('meta[name="description"]').content = description;

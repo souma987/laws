@@ -3,7 +3,7 @@ const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, '');
 const CACHE_PREFIX = `laws-pwa:${BASE_PATH}/:`;
 // GitHub Pagesの配信成果物でのみ設定する。
 const DEPLOYMENT_ID = '';
-const CACHE_NAME = `${CACHE_PREFIX}${DEPLOYMENT_ID || 'v4'}`;
+const CACHE_NAME = `${CACHE_PREFIX}${DEPLOYMENT_ID || 'v6'}`;
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 
 // キャッシュ対象のリソース
@@ -11,6 +11,7 @@ const ASSETS_TO_CACHE = [
   `${BASE_PATH}/`,
   `${BASE_PATH}/index.html`,
   `${BASE_PATH}/app.js`,
+  `${BASE_PATH}/js/settings.js`,
   `${BASE_PATH}/js/law-data.js`,
   `${BASE_PATH}/js/law-reader.js`,
   `${BASE_PATH}/js/law-renderer.js`,
