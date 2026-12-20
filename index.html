@@ -171,7 +171,9 @@
     #settings p { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 0.75rem 1rem; }
     #settings label { margin-right: 1rem; }
     #app-revision { min-width: 0; margin-left: 1rem; overflow-wrap: anywhere; }
-    #theme-select { font: inherit; }
+    #theme-select, #search-revision-select, #search-asof { font: inherit; max-width: 100%; }
+    #settings p { gap: 0.5rem; flex-wrap: wrap; }
+    #settings p[hidden] { display: none; }
     #search-page form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
     #search-page label { grid-column: 1 / -1; font-weight: 700; }
     #search-query { flex: 1; min-width: 0; padding: 0.75rem; font: inherit; }
@@ -384,6 +386,11 @@
                 <option value="light">ライト</option>
                 <option value="dark">ダーク</option>
               </select></p>
+              <p><label for="search-revision-select">検索する改正履歴</label><select id="search-revision-select">
+                <option value="current">現時点</option>
+                <option value="date">特定の日付</option>
+              </select></p>
+              <p id="search-asof-row" hidden><label for="search-asof">検索基準日</label><input id="search-asof" type="date" disabled></p>
               <p><strong>リビジョン</strong><code id="app-revision">development</code></p>
             </div>
           </details>

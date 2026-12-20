@@ -1,9 +1,8 @@
 import {
   REVISION_API,
   deleteCachedLawData,
-  findLatestRevision,
   rememberLaw,
-  setIndexedLatestRevision,
+  refreshIndexedRevision,
 } from "./law-data.js";
 import { renderLaw, textOf } from "./law-renderer.js";
 
@@ -610,7 +609,7 @@ rightRailToggle.addEventListener("click", () => {
 
 applyRightRailCollapsed(readRightRailCollapsed());
 
-async function loadAmendmentHistory(lawId, currentRevisionId, currentRevisionStatus) {
+async function loadAmendmentHistory(lawId, currentRevisionId, currentRevisionStatus, checkStatus) {
   const panel = document.querySelector("#amendment-panel");
   const list = document.querySelector("#amendment-list");
   document.querySelector("#right-rail").hidden = false;
@@ -621,16 +620,10 @@ async function loadAmendmentHistory(lawId, currentRevisionId, currentRevisionSta
     const data = await response.json();
     const revisions = data.revisions || [];
 
-    // Find the latest revision in effect by picking the latest enforcement date (excluding future dates)
-    const latestInEffect = findLatestRevision(revisions);
-    if (latestInEffect?.law_revision_id) {
-      setIndexedLatestRevision(lawId, latestInEffect.law_revision_id);
-    }
-
     // 表示中の revision の施行状況を、revision API の値と比較する
     const displayedRevision = revisions.find(r => r.law_revision_id === currentRevisionId);
     const apiStatus = displayedRevision?.current_revision_status;
-    if (currentRevisionId && apiStatus && apiStatus !== currentRevisionStatus) {
+    if (checkStatus && currentRevisionId && apiStatus && apiStatus !== currentRevisionStatus) {
       setTimeout(async () => {
         if (!confirm("施行状況の更新が見つかりました。再読み込みして最新の情報を表示しますか？")) return;
         await deleteCachedLawData(currentRevisionId);
@@ -774,7 +767,7 @@ window.addEventListener("resize", () => {
 });
 window.addEventListener("beforeprint", () => deferredContent?.finish());
 
-export async function openLawReader(lawId, pendingLawData, setPageMetadata) {
+export async function openLawReader(lawId, pendingLawData, setPageMetadata, asof) {
   const homeLink = document.querySelector("#home-link");
   homeLink.href = location.pathname;
   homeLink.hidden = false;
@@ -792,11 +785,24 @@ export async function openLawReader(lawId, pendingLawData, setPageMetadata) {
     document.querySelector("#title").textContent = plainTitle;
     renderMetadata(data);
     if (data.law_info?.law_id) {
+      const isRevision = lawId.includes("_");
       loadAmendmentHistory(
         data.law_info.law_id,
         data.revision_info?.law_revision_id,
-        data.revision_info?.current_revision_status
+        data.revision_info?.current_revision_status,
+        isRevision
       );
+      if (!isRevision && data.revision_info?.law_revision_id) {
+        refreshIndexedRevision(lawId, data.law_info.law_id, asof, revisionId).then(revision => {
+          if (revision.law_revision_id !== revisionId) {
+            if (confirm("表示する改正履歴の更新が見つかりました。再読み込みしますか？")) location.reload();
+          } else if (revision.current_revision_status && revision.current_revision_status !== data.revision_info?.current_revision_status) {
+            if (confirm("施行状況の更新が見つかりました。再読み込みして最新の情報を表示しますか？")) {
+              deleteCachedLawData(revisionId).then(() => location.reload());
+            }
+          }
+        }).catch(error => console.warn("Failed to check law revision:", error));
+      }
     }
     deferredContent = renderLaw(data.law_full_text, data.law_info?.law_num || "", content, {
       deferLargeTables: true,

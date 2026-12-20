@@ -6,6 +6,7 @@ import {
   writePinnedLaws,
   writeViewHistory,
 } from "./law-data.js";
+import { getSearchAsOf } from "./settings.js";
 
 const SEARCH_API = "https://laws.e-gov.go.jp/api/2/laws";
 const SEARCH_LIMIT = 100;
@@ -105,13 +106,14 @@ function renderViewHistory() {
   document.querySelector("#view-history").hidden = list.childElementCount === 0 && pinned.length === 0;
 }
 
-async function fetchLaws(field, query) {
+async function fetchLaws(field, query, asof) {
   const params = new URLSearchParams({
     [field]: query,
     limit: String(SEARCH_LIMIT),
     offset: "0",
     response_format: "json",
   });
+  if (asof) params.set("asof", asof);
   const response = await fetch(`${SEARCH_API}?${params}`);
   if (!response.ok) throw new Error(`検索に失敗しました（${response.status}）。`);
   const data = await response.json();
@@ -154,15 +156,26 @@ function showStatus(message) {
   searchStatus.append(" ", clearLink);
 }
 
+function validateSearchRevision() {
+  if (document.querySelector("#search-revision-select").value === "date" && !document.querySelector("#search-asof").checkValidity()) {
+    document.querySelector("#settings").open = true;
+    document.querySelector("#search-asof").reportValidity();
+    return false;
+  }
+  return true;
+}
+
 async function runSearch(query) {
+  if (!validateSearchRevision()) return;
+  const asof = getSearchAsOf();
   const searchStatus = document.querySelector("#search-status");
   const results = document.querySelector("#search-results");
   results.replaceChildren();
   searchStatus.textContent = "検索しています…";
 
   const outcomes = await Promise.allSettled([
-    fetchLaws("law_title", query),
-    fetchLaws("law_num", query),
+    fetchLaws("law_title", query, asof),
+    fetchLaws("law_num", query, asof),
   ]);
 
   const succeeded = outcomes.filter((o) => o.status === "fulfilled").map((o) => o.value);
@@ -206,7 +219,10 @@ async function runSearch(query) {
     const item = document.createElement("li");
     const link = document.createElement("a");
     const id = getLawId(law);
-    link.href = `?${new URLSearchParams({ id })}`;
+    const revisionId = asof && law.revision_info?.law_revision_id;
+    const linkParams = new URLSearchParams({ id: revisionId || id });
+    if (asof && !revisionId) linkParams.set("asof", asof);
+    link.href = `?${linkParams}`;
     link.textContent =
       law.revision_info?.law_title || law.law_title || law.law_info?.law_num || law.law_num || id;
     item.append(link);
@@ -221,9 +237,11 @@ async function runSearch(query) {
 }
 
 function directLawUrl(query) {
-  return /^[A-Za-z0-9]{15}/.test(query)
-    ? `?${new URLSearchParams({ id: query.toUpperCase() })}`
-    : null;
+  if (!/^[A-Za-z0-9]{15}/.test(query)) return null;
+  const params = new URLSearchParams({ id: query.toUpperCase() });
+  const asof = getSearchAsOf();
+  if (asof && !query.includes("_")) params.set("asof", asof);
+  return `?${params}`;
 }
 
 export function openLawSearch(params, setPageMetadata) {
@@ -234,6 +252,7 @@ export function openLawSearch(params, setPageMetadata) {
     event.preventDefault();
     const query = document.querySelector("#search-query").value.trim();
     if (!query) return;
+    if (!validateSearchRevision()) return;
     const lawUrl = directLawUrl(query);
     if (lawUrl) {
       location.href = lawUrl;
@@ -248,13 +267,15 @@ export function openLawSearch(params, setPageMetadata) {
 
   const initialSearch = params.get("search");
   if (initialSearch) {
-    const lawUrl = directLawUrl(initialSearch);
-    if (lawUrl) {
-      location.replace(lawUrl);
-      return;
+    if (validateSearchRevision()) {
+      const lawUrl = directLawUrl(initialSearch);
+      if (lawUrl) {
+        location.replace(lawUrl);
+        return;
+      }
+      document.querySelector("#search-query").value = initialSearch;
+      runSearch(initialSearch);
     }
-    document.querySelector("#search-query").value = initialSearch;
-    runSearch(initialSearch);
   }
 
   window.addEventListener("popstate", () => {

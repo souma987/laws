@@ -1,5 +1,53 @@
 const THEME_KEY = "laws-theme";
 const VALID_THEMES = ["system", "light", "dark"];
+const SEARCH_REVISION_KEY = "laws-search-revision";
+
+export function setupSearchRevision() {
+  const select = document.getElementById("search-revision-select");
+  const date = document.getElementById("search-asof");
+  const row = document.getElementById("search-asof-row");
+  const popularLinks = document.querySelectorAll("#popular-laws a");
+  const originalHrefs = Array.from(popularLinks, link => link.getAttribute("href"));
+  try {
+    const saved = JSON.parse(localStorage.getItem(SEARCH_REVISION_KEY));
+    if (saved?.mode === "date") select.value = "date";
+    if (typeof saved?.date === "string") date.value = saved.date;
+  } catch (_) { /* Use the default when storage is unavailable. */ }
+
+  function update() {
+    const enabled = select.value === "date";
+    row.hidden = !enabled;
+    date.disabled = !enabled;
+    date.required = enabled;
+    popularLinks.forEach((link, index) => {
+      const params = new URLSearchParams(originalHrefs[index].slice(1));
+      if (enabled && date.value) params.set("asof", date.value);
+      link.setAttribute("href", `?${params}`);
+    });
+  }
+  function save() {
+    update();
+    try {
+      localStorage.setItem(SEARCH_REVISION_KEY, JSON.stringify({ mode: select.value, date: date.value }));
+    } catch (_) { /* Keep the selection for this page. */ }
+  }
+  select.addEventListener("change", save);
+  date.addEventListener("input", update);
+  date.addEventListener("change", save);
+  popularLinks.forEach(link => link.addEventListener("click", event => {
+    if (!date.checkValidity()) {
+      event.preventDefault();
+      document.getElementById("settings").open = true;
+      date.reportValidity();
+    }
+  }));
+  update();
+}
+
+export function getSearchAsOf() {
+  return document.getElementById("search-revision-select").value === "date"
+    ? document.getElementById("search-asof").value : "";
+}
 
 export function setupTheme() {
   const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");

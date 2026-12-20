@@ -8,6 +8,16 @@ const loadLawData = () => import(`data:text/javascript;base64,${source.toString(
 const revisionId = "123AC0000000001_20260101";
 const lawData = { revision_info: { law_revision_id: revisionId }, law_full_text: { children: [] } };
 
+test("a dated law request bypasses the latest-revision cache and sends asof", async t => {
+  const cached = { json: async () => ({ cached: true }) };
+  setup(t, { match: async () => cached, put: async () => {} });
+  globalThis.localStorage.getItem = () => JSON.stringify({ "123AC0000000001": revisionId });
+  const { fetchLawData } = await loadLawData();
+  assert.deepEqual(await fetchLawData("123AC0000000001", "2020-01-02"), lawData);
+  const url = new URL(globalThis.fetch.mock.calls[0].arguments[0]);
+  assert.equal(url.searchParams.get("asof"), "2020-01-02");
+});
+
 function setup(t, cache, { open = async () => cache } = {}) {
   const previous = { window: globalThis.window, caches: globalThis.caches, localStorage: globalThis.localStorage };
   globalThis.window = { caches: {} };
@@ -111,4 +121,98 @@ test("trimming waits for pending writes before removing unused entries", async t
   writing.resolve();
   await trimming;
   assert.deepEqual(operations, ["write started", "write finished", "delete"]);
+});
+
+function setupMemory(t) {
+  const entries = new Map();
+  const store = new Map();
+  const cache = {
+    match: async url => entries.get(url)?.clone(),
+    put: async (url, response) => { entries.set(url, response.clone()); },
+    delete: async url => entries.delete(url),
+  };
+  setup(t, cache);
+  globalThis.localStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  };
+  return { store };
+}
+
+test("dated and current requests have separate cached mappings and work offline", async t => {
+  const { store } = setupMemory(t);
+  const currentId = "123AC0000000001_20250101";
+  const datedId = "123AC0000000001_20200101";
+  globalThis.fetch.mock.mockImplementation(async url => {
+    const id = new URL(url).searchParams.has("asof") ? datedId : currentId;
+    return new Response(JSON.stringify({ revision_info: { law_revision_id: id }, law_full_text: {} }));
+  });
+  const { fetchLawData } = await loadLawData();
+  assert.equal((await fetchLawData("123AC0000000001")).revision_info.law_revision_id, currentId);
+  assert.equal((await fetchLawData("123AC0000000001", "2020-02-01")).revision_info.law_revision_id, datedId);
+  await new Promise(resolve => setImmediate(resolve));
+  globalThis.fetch.mock.mockImplementation(async () => { throw new Error("offline"); });
+  assert.equal((await fetchLawData("123AC0000000001")).revision_info.law_revision_id, currentId);
+  assert.equal((await fetchLawData("123AC0000000001", "2020-02-01")).revision_info.law_revision_id, datedId);
+  await assert.rejects(fetchLawData("123AC0000000001", "2019-02-01"), /offline/);
+  assert.equal(JSON.parse(store.get("law-latest-revision-index"))["123AC0000000001"], currentId);
+  assert.equal(JSON.parse(store.get("law-dated-revision-index"))["123AC0000000001"]["2020-02-01"], datedId);
+});
+
+test("revision checks use asof and fetch a changed revision before updating its mapping", async t => {
+  const { store } = setupMemory(t);
+  const oldId = "123AC0000000001_20200101";
+  const newId = "123AC0000000001_20200201";
+  store.set("law-dated-revision-index", JSON.stringify({ "123AC0000000001": { "2020-03-01": oldId } }));
+  const calls = [];
+  globalThis.fetch.mock.mockImplementation(async url => {
+    calls.push(new URL(url));
+    if (calls.at(-1).pathname.endsWith("/laws")) {
+      return new Response(JSON.stringify({ laws: [{ law_info: { law_id: "123AC0000000001" }, revision_info: { law_revision_id: newId } }] }));
+    }
+    return new Response(JSON.stringify({ revision_info: { law_revision_id: newId }, law_full_text: {} }));
+  });
+  const { refreshIndexedRevision, fetchLawData } = await loadLawData();
+  await refreshIndexedRevision("123AC0000000001", "123AC0000000001", "2020-03-01", oldId);
+  assert.equal(calls[0].searchParams.get("asof"), "2020-03-01");
+  assert.equal(calls[0].searchParams.get("law_id"), "123AC0000000001");
+  assert.ok(calls[1].pathname.endsWith(newId));
+  assert.equal(JSON.parse(store.get("law-dated-revision-index"))["123AC0000000001"]["2020-03-01"], newId);
+  globalThis.fetch.mock.mockImplementation(async () => { throw new Error("offline"); });
+  assert.equal((await fetchLawData("123AC0000000001", "2020-03-01")).revision_info.law_revision_id, newId);
+});
+
+test("unchanged revision checks skip the body, and failed updates preserve the mapping", async t => {
+  const { store } = setupMemory(t);
+  const lawId = "123AC0000000001";
+  store.set("law-latest-revision-index", JSON.stringify({ [lawId]: revisionId }));
+  const { refreshIndexedRevision } = await loadLawData();
+  globalThis.fetch.mock.mockImplementation(async () => new Response(JSON.stringify({ laws: [{ law_info: { law_id: lawId }, revision_info: { law_revision_id: revisionId } }] })));
+  await refreshIndexedRevision(lawId, lawId, null, revisionId);
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+  assert.equal(new URL(globalThis.fetch.mock.calls[0].arguments[0]).searchParams.has("asof"), false);
+  globalThis.fetch.mock.mockImplementation(async url => {
+    if (new URL(url).pathname.endsWith("/laws")) return new Response(JSON.stringify({ laws: [{ law_info: { law_id: lawId }, revision_info: { law_revision_id: `${lawId}_20270101` } }] }));
+    throw new Error("offline");
+  });
+  await assert.rejects(refreshIndexedRevision(lawId, lawId, null, revisionId), /offline/);
+  assert.equal(JSON.parse(store.get("law-latest-revision-index"))[lawId], revisionId);
+  globalThis.fetch.mock.mockImplementation(async () => new Response(JSON.stringify({ laws: [{ law_info: { law_id: "123AC00000000010" }, revision_info: { law_revision_id: "wrong" } }] })));
+  await assert.rejects(refreshIndexedRevision(lawId, lawId, null, revisionId));
+  assert.equal(JSON.parse(store.get("law-latest-revision-index"))[lawId], revisionId);
+});
+
+test("a cache write failure leaves the previous mapping available", async t => {
+  const lawId = "123AC0000000001";
+  const newId = `${lawId}_20270101`;
+  const store = new Map([["law-latest-revision-index", JSON.stringify({ [lawId]: revisionId })]]);
+  setup(t, { match: async () => null, put: async () => { throw new Error("storage full"); } });
+  globalThis.localStorage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+  globalThis.fetch.mock.mockImplementation(async url => {
+    if (new URL(url).pathname.endsWith("/laws")) return new Response(JSON.stringify({ laws: [{ law_info: { law_id: lawId }, revision_info: { law_revision_id: newId } }] }));
+    return new Response(JSON.stringify({ revision_info: { law_revision_id: newId }, law_full_text: {} }));
+  });
+  const { refreshIndexedRevision } = await loadLawData();
+  await assert.rejects(refreshIndexedRevision(lawId, lawId, null, revisionId));
+  assert.equal(JSON.parse(store.get("law-latest-revision-index"))[lawId], revisionId);
 });

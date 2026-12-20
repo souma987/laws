@@ -1,7 +1,9 @@
 const API = "https://laws.e-gov.go.jp/api/2/law_data/";
 export const REVISION_API = "https://laws.e-gov.go.jp/api/2/law_revisions/";
+const LAWS_API = "https://laws.e-gov.go.jp/api/2/laws";
 const CACHE_NAME = "law-text-cache-v1";
 const LAW_REVISION_INDEX_KEY = "law-latest-revision-index";
+const DATED_REVISION_INDEX_KEY = "law-dated-revision-index";
 const VIEW_HISTORY_KEY = "law-view-history";
 const PINNED_LAWS_KEY = "law-pinned-laws";
 const pendingCacheWrites = new Set();
@@ -20,74 +22,47 @@ const RETAINED_LAW_IDS = [
   "337AC0000000139",
 ];
 
-function readRevisionIndex() {
+function readRevisionIndex(key = LAW_REVISION_INDEX_KEY) {
   try {
-    const index = JSON.parse(localStorage.getItem(LAW_REVISION_INDEX_KEY) || "{}");
-    return index && typeof index === "object" ? index : {};
+    const index = JSON.parse(localStorage.getItem(key) || "{}");
+    return index && typeof index === "object" && !Array.isArray(index) ? index : {};
   } catch {
     return {};
   }
 }
 
-function writeRevisionIndex(index) {
+function writeRevisionIndex(index, key = LAW_REVISION_INDEX_KEY) {
   try {
-    localStorage.setItem(LAW_REVISION_INDEX_KEY, JSON.stringify(index));
+    localStorage.setItem(key, JSON.stringify(index));
   } catch { /* Storage might be unavailable or full */ }
 }
 
-export function setIndexedLatestRevision(lawId, revisionId) {
+function setIndexedRevision(lawId, asof, revisionId) {
   if (!lawId || !revisionId) return;
-  const index = readRevisionIndex();
-  index[lawId] = revisionId;
-  writeRevisionIndex(index);
+  const key = asof ? DATED_REVISION_INDEX_KEY : LAW_REVISION_INDEX_KEY;
+  const index = readRevisionIndex(key);
+  if (asof) {
+    const dates = index[lawId];
+    index[lawId] = { ...(dates && typeof dates === "object" ? dates : {}), [asof]: revisionId };
+  } else {
+    index[lawId] = revisionId;
+  }
+  writeRevisionIndex(index, key);
 }
 
-function lawDataUrl(targetId) {
-  return API + encodeURIComponent(targetId) + "?" + new URLSearchParams({
+function lawDataUrl(targetId, asof) {
+  const params = new URLSearchParams({
     response_format: "json",
     law_full_text_format: "json",
     json_format: "full"
   });
+  if (asof) params.set("asof", asof);
+  return API + encodeURIComponent(targetId) + "?" + params;
 }
 
-function getRevisionEnforcementDate(revisionInfo) {
-  return revisionInfo?.amendment_enforcement_date || "";
-}
-
-function getTodayString() {
-  const parts = new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(new Date());
-  const part = type => parts.find(p => p.type === type)?.value || "";
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
-
-function isEnforcedRevision(revisionInfo, today = getTodayString()) {
-  const date = getRevisionEnforcementDate(revisionInfo);
-  return Boolean(date && date <= today);
-}
-
-export function findLatestRevision(revisions) {
-  const today = getTodayString();
-  const validRevisions = (revisions || []).filter(r => isEnforcedRevision(r, today));
-  if (!validRevisions.length) return revisions?.[0] || null;
-  return validRevisions.reduce((latest, current) => {
-    const latestDate = getRevisionEnforcementDate(latest);
-    const currentDate = getRevisionEnforcementDate(current);
-    if (!latestDate || currentDate > latestDate) return current;
-    if (currentDate === latestDate && (current.law_revision_id || "") > (latest.law_revision_id || "")) {
-      return current;
-    }
-    return latest;
-  }, validRevisions[0]);
-}
-
-async function findLatestCachedRevision(cache, lawId) {
-  const index = readRevisionIndex();
-  const indexedRevisionId = index[lawId];
+async function findIndexedCachedRevision(cache, lawId, asof) {
+  const index = readRevisionIndex(asof ? DATED_REVISION_INDEX_KEY : LAW_REVISION_INDEX_KEY);
+  const indexedRevisionId = asof ? index[lawId]?.[asof] : index[lawId];
   if (!indexedRevisionId) return null;
   const cachedResponse = await cache.match(lawDataUrl(indexedRevisionId));
   if (!cachedResponse) return null;
@@ -98,7 +73,7 @@ async function findLatestCachedRevision(cache, lawId) {
   }
 }
 
-export async function fetchLawData(targetId) {
+export async function fetchLawData(targetId, asof, { requireCacheWrite = false } = {}) {
   let cache = null;
   const isRevision = targetId.includes("_");
 
@@ -112,10 +87,10 @@ export async function fetchLawData(targetId) {
           return await cachedResponse.json();
         }
       } else {
-        const latestCached = await findLatestCachedRevision(cache, targetId);
-        if (latestCached) {
-          console.log(`Cache hit: ${latestCached.revision_info?.law_revision_id || targetId}`);
-          return latestCached;
+        const indexedCached = await findIndexedCachedRevision(cache, targetId, asof);
+        if (indexedCached) {
+          console.log(`Cache hit: ${indexedCached.revision_info?.law_revision_id || targetId}`);
+          return indexedCached;
         }
       }
     }
@@ -123,7 +98,7 @@ export async function fetchLawData(targetId) {
     console.warn("Failed to read law cache:", error);
   }
 
-  const response = await fetch(lawDataUrl(targetId));
+  const response = await fetch(lawDataUrl(targetId, isRevision ? null : asof));
   if (!response.ok) throw new Error(`法令APIから本文を取得できませんでした（${response.status}）。`);
   let cacheResponse = null;
   if (cache) {
@@ -135,19 +110,48 @@ export async function fetchLawData(targetId) {
   }
   const data = await response.json();
 
+  if (requireCacheWrite && cache && !cacheResponse) throw new Error("法令本文をキャッシュできませんでした。");
+
+  if (!isRevision && data && !data.error && data.law_full_text && data.revision_info?.law_revision_id) {
+    setIndexedRevision(targetId, asof, data.revision_info.law_revision_id);
+  }
+
   if (cacheResponse && data && !data.error && data.law_full_text) {
     const revisionId = data.revision_info?.law_revision_id || (isRevision ? targetId : null);
     if (revisionId) {
       const write = { revisionId, promise: null };
       write.promise = Promise.resolve()
         .then(() => cache.put(lawDataUrl(revisionId), cacheResponse))
-        .catch(error => console.warn("Failed to save law cache:", error))
+        .then(() => true)
+        .catch(error => { console.warn("Failed to save law cache:", error); return false; })
         .finally(() => pendingCacheWrites.delete(write));
       pendingCacheWrites.add(write);
+      if (requireCacheWrite && !await write.promise) throw new Error("法令本文をキャッシュできませんでした。");
     }
   }
 
   return data;
+}
+
+export async function refreshIndexedRevision(targetId, lawId, asof, currentRevisionId) {
+  const params = new URLSearchParams({ law_id: lawId, response_format: "json", omit_current_revision_info: "true" });
+  if (asof) params.set("asof", asof);
+  const response = await fetch(`${LAWS_API}?${params}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  const law = data.laws?.find(item => item.law_info?.law_id === lawId);
+  const revision = law?.revision_info;
+  const revisionId = revision?.law_revision_id;
+  if (!revisionId) throw new Error("指定した法令の改正履歴を確認できませんでした。");
+
+  if (revisionId !== currentRevisionId) {
+    const newData = await fetchLawData(revisionId, null, { requireCacheWrite: true });
+    if (newData.error || !newData.law_full_text || newData.revision_info?.law_revision_id !== revisionId) {
+      throw new Error("法令本文を更新できませんでした。");
+    }
+  }
+  setIndexedRevision(targetId, asof, revisionId);
+  return revision;
 }
 
 export async function trimUnusedCache() {

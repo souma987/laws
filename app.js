@@ -1,6 +1,7 @@
-import { setupTheme } from "./js/settings.js";
+import { setupTheme, setupSearchRevision } from "./js/settings.js";
 
 setupTheme();
+setupSearchRevision();
 
 function setPageMetadata(title, description) {
   document.title = title;
@@ -29,11 +30,11 @@ async function start() {
   const lawId = params.get("id");
   try {
     if (lawId) {
-      const pendingLawData = import("./js/law-data.js").then(({ fetchLawData }) => fetchLawData(lawId));
+      const pendingLawData = import("./js/law-data.js").then(({ fetchLawData }) => fetchLawData(lawId, params.get("asof")));
       // The reader displays errors, including failures that occur before it finishes loading.
       pendingLawData.catch(() => {});
       const { openLawReader } = await import("./js/law-reader.js");
-      await openLawReader(lawId, pendingLawData, setPageMetadata);
+      await openLawReader(lawId, pendingLawData, setPageMetadata, params.get("asof"));
     } else {
       const { openLawSearch } = await import("./js/law-search.js");
       openLawSearch(params, setPageMetadata);
