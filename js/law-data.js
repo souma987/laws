@@ -4,6 +4,7 @@ const CACHE_NAME = "law-text-cache-v1";
 const LAW_REVISION_INDEX_KEY = "law-latest-revision-index";
 const VIEW_HISTORY_KEY = "law-view-history";
 const PINNED_LAWS_KEY = "law-pinned-laws";
+const pendingCacheWrites = new Set();
 export const MAX_VIEW_HISTORY = 15;
 const RETAINED_LAW_IDS = [
   "321CONSTITUTION",
@@ -84,9 +85,7 @@ export function findLatestRevision(revisions) {
   }, validRevisions[0]);
 }
 
-async function findLatestCachedRevision(lawId) {
-  if (!("caches" in window)) return null;
-  const cache = await caches.open(CACHE_NAME);
+async function findLatestCachedRevision(cache, lawId) {
   const index = readRevisionIndex();
   const indexedRevisionId = index[lawId];
   if (!indexedRevisionId) return null;
@@ -100,36 +99,51 @@ async function findLatestCachedRevision(lawId) {
 }
 
 export async function fetchLawData(targetId) {
-  const cacheAvailable = "caches" in window;
-  const cache = cacheAvailable ? await caches.open(CACHE_NAME) : null;
+  let cache = null;
   const isRevision = targetId.includes("_");
 
-  if (cache) {
-    if (isRevision) {
-      const cachedResponse = await cache.match(lawDataUrl(targetId));
-      if (cachedResponse) {
-        console.log(`Cache hit: ${targetId}`);
-        return await cachedResponse.json();
-      }
-    } else {
-      const latestCached = await findLatestCachedRevision(targetId);
-      if (latestCached) {
-        console.log(`Cache hit: ${latestCached.revision_info?.law_revision_id || targetId}`);
-        return latestCached;
+  try {
+    if ("caches" in window) {
+      cache = await caches.open(CACHE_NAME);
+      if (isRevision) {
+        const cachedResponse = await cache.match(lawDataUrl(targetId));
+        if (cachedResponse) {
+          console.log(`Cache hit: ${targetId}`);
+          return await cachedResponse.json();
+        }
+      } else {
+        const latestCached = await findLatestCachedRevision(cache, targetId);
+        if (latestCached) {
+          console.log(`Cache hit: ${latestCached.revision_info?.law_revision_id || targetId}`);
+          return latestCached;
+        }
       }
     }
+  } catch (error) {
+    console.warn("Failed to read law cache:", error);
   }
 
   const response = await fetch(lawDataUrl(targetId));
   if (!response.ok) throw new Error(`法令APIから本文を取得できませんでした（${response.status}）。`);
+  let cacheResponse = null;
+  if (cache) {
+    try {
+      cacheResponse = response.clone();
+    } catch (error) {
+      console.warn("Failed to prepare law cache:", error);
+    }
+  }
   const data = await response.json();
 
-  if (cache && data && !data.error && data.law_full_text) {
+  if (cacheResponse && data && !data.error && data.law_full_text) {
     const revisionId = data.revision_info?.law_revision_id || (isRevision ? targetId : null);
     if (revisionId) {
-      await cache.put(lawDataUrl(revisionId), new Response(JSON.stringify(data), {
-        headers: { "Content-Type": "application/json" }
-      }));
+      const write = { revisionId, promise: null };
+      write.promise = Promise.resolve()
+        .then(() => cache.put(lawDataUrl(revisionId), cacheResponse))
+        .catch(error => console.warn("Failed to save law cache:", error))
+        .finally(() => pendingCacheWrites.delete(write));
+      pendingCacheWrites.add(write);
     }
   }
 
@@ -139,6 +153,7 @@ export async function fetchLawData(targetId) {
 export async function trimUnusedCache() {
   if (!("caches" in window)) return;
   try {
+    await Promise.all([...pendingCacheWrites].map(write => write.promise));
     const pinned = readPinnedLaws();
     const history = readViewHistory();
     const index = readRevisionIndex();
@@ -164,6 +179,9 @@ export async function trimUnusedCache() {
 export async function deleteCachedLawData(revisionId) {
   if (!("caches" in window) || !revisionId) return;
   try {
+    await Promise.all([...pendingCacheWrites]
+      .filter(write => write.revisionId === revisionId)
+      .map(write => write.promise));
     const cache = await caches.open(CACHE_NAME);
     await cache.delete(lawDataUrl(revisionId));
   } catch { /* Ignore cache deletion errors */ }
