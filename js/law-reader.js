@@ -15,6 +15,7 @@ const nextMarkerButton = document.querySelector("#next-marker");
 const markerHistory = [location.hash || "#title"];
 let markerHistoryIndex = 0;
 let restoringMarker = false;
+let deferredContent;
 
 function updateMarkerButtons() {
   previousMarkerButton.disabled = markerHistoryIndex === 0;
@@ -33,9 +34,15 @@ function setUrlMarker(hash, { remember = true } = {}) {
   updateMarkerButtons();
 }
 
+function scrollToMarker(target, behavior = "auto") {
+  if (!target) return;
+  deferredContent?.prepareTarget(target);
+  target.scrollIntoView({ block: "start", behavior });
+}
+
 function navigateToMarker(hash, target, behavior = "auto") {
   setUrlMarker(hash);
-  target?.scrollIntoView({ block: "start", behavior });
+  scrollToMarker(target, behavior);
 }
 
 function moveInMarkerHistory(offset) {
@@ -47,7 +54,7 @@ function moveInMarkerHistory(offset) {
   updateMarkerButtons();
   restoringMarker = true;
   const target = document.getElementById(decodeURIComponent(targetHash.slice(1)));
-  target?.scrollIntoView({ block: "start" });
+  scrollToMarker(target);
   window.addEventListener("scrollend", () => { restoringMarker = false; }, { once: true });
   window.setTimeout(() => { restoringMarker = false; }, 500);
 }
@@ -378,6 +385,7 @@ function startArticleSearch(query) {
     moveSearchHit(1);
     return;
   }
+  deferredContent?.finish();
   const { hits, capped } = findArticleSearchHits(query);
   Object.assign(articleSearch, { query, hits, capped, index: -1 });
   if (supportsSearchHighlights) CSS.highlights.set("article-search-hit", new Highlight(...hits));
@@ -437,8 +445,11 @@ document.addEventListener("keydown", event => {
   if (event.altKey) return;
   const modifier = event.ctrlKey || event.metaKey;
   const interactive = event.target.closest("input, textarea, select, button, a, [contenteditable='true']");
-  const findKey = modifier && !event.shiftKey && event.key.toLowerCase() === "f"
-    && document.activeElement !== articleJumpInput;
+  const findKey = modifier && !event.shiftKey && event.key.toLowerCase() === "f";
+  if (findKey && document.activeElement === articleJumpInput) {
+    deferredContent?.finish();
+    return;
+  }
   if (findKey || (!modifier && event.key === "/" && !interactive)) {
     event.preventDefault();
     articleJumpInput.focus();
@@ -761,6 +772,7 @@ window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(refreshTocLayout, 250);
 });
+window.addEventListener("beforeprint", () => deferredContent?.finish());
 
 export async function openLawReader(lawId, pendingLawData, setPageMetadata) {
   const homeLink = document.querySelector("#home-link");
@@ -786,15 +798,19 @@ export async function openLawReader(lawId, pendingLawData, setPageMetadata) {
         data.revision_info?.current_revision_status
       );
     }
-    renderLaw(data.law_full_text, data.law_info?.law_num || "", content);
+    deferredContent = renderLaw(data.law_full_text, data.law_info?.law_num || "", content, {
+      deferLargeTables: true,
+      deferArticles: true,
+    });
     indexTocEntries();
     status.hidden = true;
     content.hidden = false;
     const target = decodeURIComponent(location.hash.slice(1));
     requestAnimationFrame(() => {
       updateTocThreshold();
-      if (target) document.getElementById(target)?.scrollIntoView();
+      if (target) scrollToMarker(document.getElementById(target));
       updateActiveTocItem();
+      deferredContent.start();
     });
   } catch (error) {
     status.classList.add("error");

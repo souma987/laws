@@ -202,6 +202,10 @@
       content-visibility: auto;
       contain-intrinsic-block-size: auto 10rem;
     }
+    #content .law-table-placeholder { min-height: 24rem; }
+    #content .law-table-placeholder::before { content: "表を読み込んでいます…"; }
+    #content .law-article-placeholder { min-height: 6rem; }
+    #content .law-article-placeholder::before { content: "条文を読み込んでいます…"; }
     #content .law-table { width: 100%; margin: 0.75rem 0; border-collapse: collapse; }
     #content .law-table-two-column { table-layout: fixed; }
     #content .law-table-two-column col { width: 50%; }

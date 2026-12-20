@@ -278,6 +278,87 @@ function makeTablesScrollable(root) {
   });
 }
 
+const DEFERRED_TABLE_MIN_ROWS = 24;
+const DEFERRED_ARTICLE_MIN_COUNT = 160;
+const INITIAL_ARTICLE_COUNT = 4;
+
+function hasManyArticles(lawText) {
+  let remaining = DEFERRED_ARTICLE_MIN_COUNT;
+  function count(node) {
+    if (Array.isArray(node)) return node.some(count);
+    if (!node || typeof node !== "object" || node.tag === "TOC" || node.tag === "TableStruct") return false;
+    if (node.tag === "Article") return --remaining === 0;
+    return (node.children || []).some(count);
+  }
+  return count(lawText);
+}
+
+function containsNestedAnchor(node) {
+  if (Array.isArray(node)) return node.some(containsNestedAnchor);
+  if (!node || typeof node !== "object" || node.tag === "TOC") return false;
+  return node.tag === "Article" || node.tag === "SupplProvision" || structuralTags.has(node.tag)
+    || (node.children || []).some(containsNestedAnchor);
+}
+
+function createDeferredContent() {
+  const pending = new Map();
+  let observer;
+
+  function render(placeholder) {
+    const draw = pending.get(placeholder);
+    if (!draw) return;
+    pending.delete(placeholder);
+    observer?.unobserve(placeholder);
+    draw();
+  }
+
+  function scheduleNext() {
+    if (!pending.size) return;
+    const next = (deadline) => {
+      if (!pending.size) return;
+      const end = performance.now() + 8;
+      do {
+        render(pending.keys().next().value);
+      } while (pending.size && performance.now() < end && (!deadline || deadline.timeRemaining() > 2));
+      scheduleNext();
+    };
+    if ("requestIdleCallback" in window) window.requestIdleCallback(next, { timeout: 1000 });
+    else window.setTimeout(next, 80);
+  }
+
+  return {
+    add(placeholder, draw) {
+      pending.set(placeholder, draw);
+    },
+    start() {
+      if (!pending.size) return;
+      if ("IntersectionObserver" in window) {
+        observer = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) render(entry.target);
+          }
+        }, { rootMargin: "300px 0px" });
+        for (const placeholder of pending.keys()) observer.observe(placeholder);
+      }
+      scheduleNext();
+    },
+    prepareTarget(target) {
+      if (!pending.size) return;
+      const placeholders = target.querySelectorAll(".law-deferred-placeholder");
+      if (!placeholders.length) return;
+      for (const placeholder of placeholders) {
+        const viewportBottom = target.getBoundingClientRect().top + window.innerHeight;
+        if (placeholder.getBoundingClientRect().top >= viewportBottom) break;
+        render(placeholder);
+      }
+    },
+    finish() {
+      for (const placeholder of pending.keys()) render(placeholder);
+      observer?.disconnect();
+    },
+  };
+}
+
 function renderTableOfContents(lawText, lawNumber) {
   const mainProvision = findTag(lawText, "MainProvision");
   const supplementaryProvisions = findTags(lawText, "SupplProvision");
@@ -336,7 +417,13 @@ function renderTableOfContents(lawText, lawNumber) {
   }
 }
 
-export function renderLaw(lawText, lawNumber, content) {
+export function renderLaw(lawText, lawNumber, content, { deferLargeTables = false, deferArticles = false } = {}) {
+  const deferredContent = createDeferredContent();
+  const deferArticleBodies = deferArticles && hasManyArticles(lawText);
+  let renderedArticleHeadings = 0;
+  let buildingInitialContent = true;
+  let tableDepth = 0;
+
   function appendSentenceLines(nodes, parent, depth, structurePath, onCreateLine) {
     let line = null;
     let sentenceText = null;
@@ -394,6 +481,39 @@ export function renderLaw(lawText, lawNumber, content) {
     nodes.forEach(node => appendListAware(node, parent, state, depth + 1, structurePath));
   }
 
+  function appendArticleBody(nodes, parent, depth, structurePath) {
+    appendChildren(nodes, parent, depth, structurePath);
+    const paragraphs = nodes.filter(child => child?.tag === "Paragraph");
+    const hasLegacyParagraphNumbers = paragraphs.length > 1
+      && paragraphs.some(paragraph => paragraph.attr?.OldNum === "true")
+      && paragraphs.every(paragraph => paragraph.attr?.Num
+        && !textOf((paragraph.children || []).find(child => child?.tag === "ParagraphNum")?.children).trim());
+    if (!hasLegacyParagraphNumbers) return;
+    for (const child of parent.children) {
+      if (!child.classList.contains("law-paragraph-unmarked")) continue;
+      const number = Number(child.dataset.paragraphNumber);
+      const line = child.querySelector(".law-sentence");
+      if (!line || !Number.isInteger(number) || number < 1) continue;
+      line.querySelector(".paragraph-indent")?.remove();
+      const marker = document.createElement("span");
+      marker.className = "paragraph-number";
+      marker.textContent = number <= 20 ? String.fromCodePoint(0x2460 + number - 1) : `(${number})`;
+      line.prepend(marker);
+    }
+  }
+
+  function deferContent(parent, type, draw) {
+    const placeholder = document.createElement("div");
+    placeholder.className = `law-deferred-placeholder law-${type}-placeholder`;
+    parent.append(placeholder);
+    deferredContent.add(placeholder, () => {
+      const staging = document.createElement("div");
+      draw(staging);
+      makeTablesScrollable(staging);
+      placeholder.replaceWith(...staging.childNodes);
+    });
+  }
+
   function appendNode(node, parent, depth = 0, structurePath = []) {
     if (depth > 60 || node == null) return;
     if (Array.isArray(node)) { node.forEach(item => appendNode(item, parent, depth + 1, structurePath)); return; }
@@ -406,6 +526,12 @@ export function renderLaw(lawText, lawNumber, content) {
     const tag = node.tag || "";
     const children = node.children || [];
     if (tag === "TOC") return;
+    if (buildingInitialContent && deferLargeTables && tableDepth === 0 && tag === "Table"
+      && parent.classList?.contains("law-table-frame") && children.length >= DEFERRED_TABLE_MIN_ROWS
+      && !children.some(containsNestedAnchor)) {
+      deferContent(parent, "table", staging => appendNode(node, staging, depth, structurePath));
+      return;
+    }
     const titleNode = structuralTags.has(tag) && children.find(child => child?.tag === `${tag}Title`);
     const nodePath = titleNode
       ? [...structurePath, structureSegment(tag, node.attr?.Num ?? "0")]
@@ -505,6 +631,7 @@ export function renderLaw(lawText, lawNumber, content) {
             : document.createElement("section");
 
     if (tag === "Table") {
+      tableDepth += 1;
       element.classList.add("law-table");
       const headerRows = children.filter(child => child?.tag === "TableHeaderRow");
       const rows = children.filter(child => child?.tag === "TableRow");
@@ -562,6 +689,7 @@ export function renderLaw(lawText, lawNumber, content) {
         });
         frameSubitemParagraphs();
       }
+      tableDepth -= 1;
     } else if (["TableHeaderRow", "TableRow"].includes(tag)) {
       children.forEach(child => appendNode(child, element, depth + 1, nodePath));
     } else if (["TableHeaderColumn", "TableColumn"].includes(tag)) {
@@ -623,6 +751,7 @@ export function renderLaw(lawText, lawNumber, content) {
       const articleTitle = children.find(child => child?.tag === "ArticleTitle");
       if (node.attr?.Num) element.id = articleId(node.attr.Num);
       if (node.attr?.Num) {
+        renderedArticleHeadings += 1;
         const articleHeading = document.createElement("p");
         articleHeading.className = "article-heading";
         const articleNumber = document.createElement("strong");
@@ -642,24 +771,14 @@ export function renderLaw(lawText, lawNumber, content) {
         }
         element.append(articleHeading);
       }
-      appendChildren(children.filter(child => child !== articleTitle && child?.tag !== "ArticleCaption"), element, depth, nodePath);
-      const articleChildren = [...element.children];
-      const paragraphNodes = children.filter(child => child?.tag === "Paragraph");
-      const hasLegacyParagraphNumbers = paragraphNodes.length > 1
-        && paragraphNodes.some(paragraph => paragraph.attr?.OldNum === "true")
-        && paragraphNodes.every(paragraph => paragraph.attr?.Num
-          && !textOf((paragraph.children || []).find(child => child?.tag === "ParagraphNum")?.children).trim());
-      if (hasLegacyParagraphNumbers) {
-        articleChildren.filter(child => child.classList.contains("law-paragraph-unmarked")).forEach(paragraph => {
-          const number = Number(paragraph.dataset.paragraphNumber);
-          const line = paragraph.querySelector(".law-sentence");
-          if (!line || !Number.isInteger(number) || number < 1) return;
-          line.querySelector(".paragraph-indent")?.remove();
-          const marker = document.createElement("span");
-          marker.className = "paragraph-number";
-          marker.textContent = number <= 20 ? String.fromCodePoint(0x2460 + number - 1) : `(${number})`;
-          line.prepend(marker);
-        });
+      const body = children.filter(child => child !== articleTitle && child?.tag !== "ArticleCaption");
+      if (deferArticleBodies && buildingInitialContent && tableDepth === 0 && element.id
+        && renderedArticleHeadings > INITIAL_ARTICLE_COUNT && body.length
+        && parent.matches?.(".law-main-provision, .law-structure, .law-supplementary-provision")
+        && !body.some(containsNestedAnchor)) {
+        deferContent(element, "article", staging => appendArticleBody(body, staging, depth, nodePath));
+      } else {
+        appendArticleBody(body, element, depth, nodePath);
       }
     } else if (!level && !["Table", "TableHeaderRow", "TableRow", "TableHeaderColumn", "TableColumn", "Sentence"].includes(tag)) {
       appendChildren(tag === "SupplProvision"
@@ -684,8 +803,10 @@ export function renderLaw(lawText, lawNumber, content) {
 
   renderTableOfContents(lawText, lawNumber);
   appendNode(lawText, content);
+  buildingInitialContent = false;
   makeTablesScrollable(content);
   content.querySelectorAll(".law-supplementary-provision").forEach((provision, index) => {
     provision.id = `sp${index + 1}`;
   });
+  return deferredContent;
 }
