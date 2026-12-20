@@ -1,13 +1,18 @@
-const CACHE_NAME = 'laws-pwa-v1';
-
 // Service Workerの配置場所からベースパスを自動取得
 const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, '');
+const CACHE_PREFIX = `laws-pwa:${BASE_PATH}/:`;
+const CACHE_NAME = `${CACHE_PREFIX}v3`;
+const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 
 // キャッシュ対象のリソース
 const ASSETS_TO_CACHE = [
   `${BASE_PATH}/`,
   `${BASE_PATH}/index.html`,
   `${BASE_PATH}/app.js`,
+  `${BASE_PATH}/js/law-data.js`,
+  `${BASE_PATH}/js/law-reader.js`,
+  `${BASE_PATH}/js/law-renderer.js`,
+  `${BASE_PATH}/js/law-search.js`,
   `${BASE_PATH}/manifest.json`,
   `${BASE_PATH}/icons/favicon.ico`,
   `${BASE_PATH}/icons/favicon.svg`,
@@ -24,7 +29,7 @@ const CACHE_URLS = new Set(
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
+      return cache.addAll(ASSETS_TO_CACHE.map((path) => new Request(path, { cache: 'reload' })));
     }).then(() => self.skipWaiting())
   );
 });
@@ -34,7 +39,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
+          if (cache.startsWith(CACHE_PREFIX) && cache !== CACHE_NAME) {
             return caches.delete(cache);
           }
         })
@@ -42,6 +47,32 @@ self.addEventListener('activate', (event) => {
     }).then(() => self.clients.claim())
   );
 });
+
+async function loadAsset(request, url) {
+  const cache = await caches.open(CACHE_NAME);
+  if (!IS_LOCAL) {
+    const cachedResponse = await cache.match(url);
+    if (cachedResponse) return cachedResponse;
+  }
+
+  let response;
+  try {
+    response = await fetch(request, IS_LOCAL ? { cache: 'reload' } : undefined);
+  } catch (error) {
+    if (IS_LOCAL) {
+      const cachedResponse = await cache.match(url);
+      if (cachedResponse) return cachedResponse;
+    }
+    throw error;
+  }
+
+  if (response.status === 200 && response.type === 'basic') {
+    await cache.put(url, response.clone()).catch((error) => {
+      console.warn('Failed to cache asset:', url, error);
+    });
+  }
+  return response;
+}
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
@@ -52,22 +83,5 @@ self.addEventListener('fetch', (event) => {
 
   if (!CACHE_URLS.has(cleanUrl)) return;
 
-  event.respondWith(
-    caches.match(cleanUrl).then((cachedResponse) => {
-      if (cachedResponse) {
-        console.log("Cache hit:", cleanUrl);
-        return cachedResponse;
-      }
-      return fetch(event.request).then((response) => {
-        if (!response || response.status !== 200 || response.type !== 'basic') {
-          return response;
-        }
-        const responseToCache = response.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(cleanUrl, responseToCache);
-        });
-        return response;
-      });
-    })
-  );
+  event.respondWith(loadAsset(event.request, cleanUrl));
 });

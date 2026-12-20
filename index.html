@@ -353,7 +353,7 @@
     </div>
   </main>
     <div id="mobile-bar" hidden>
-      <!-- On narrow screens app.js moves #article-jump-panel just before #mobile-bar-nav -->
+      <!-- On narrow screens law-reader.js moves #article-jump-panel just before #mobile-bar-nav -->
       <div class="search-hit-nav" role="group" aria-label="検索結果の移動" hidden>
         <span class="search-hit-count" aria-live="polite"></span>
         <button type="button" data-search-step="-1" aria-label="前の検索結果へ">前へ</button>
@@ -367,6 +367,6 @@
         <button type="button" data-sheet-target="amendment" aria-controls="amendment-panel" aria-expanded="false">改正一覧</button>
       </nav>
     </div>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
