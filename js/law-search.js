@@ -6,7 +6,7 @@ import {
   writePinnedLaws,
   writeViewHistory,
 } from "./law-data.js";
-import { getSearchAsOf } from "./settings.js";
+import { getSearchAsOf, isSearchDateMode } from "./settings.js";
 
 const SEARCH_API = "https://laws.e-gov.go.jp/api/2/laws";
 const SEARCH_LIMIT = 100;
@@ -157,7 +157,7 @@ function showStatus(message) {
 }
 
 function validateSearchRevision() {
-  if (document.querySelector("#search-revision-select").value === "date" && !document.querySelector("#search-asof").checkValidity()) {
+  if (isSearchDateMode() && !document.querySelector("#search-asof").checkValidity()) {
     document.querySelector("#settings").open = true;
     document.querySelector("#search-asof").reportValidity();
     return false;

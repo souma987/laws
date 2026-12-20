@@ -167,13 +167,26 @@
     #search-page { max-width: 48rem; margin: 4rem auto; }
     #settings { margin: 0 0 1.5rem; }
     #settings summary { cursor: pointer; }
-    #settings-content { margin: 0.5rem 0 0; border: 1px solid #aeb7bd; }
-    #settings p { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 0.75rem 1rem; }
-    #settings label { margin-right: 1rem; }
-    #app-revision { min-width: 0; margin-left: 1rem; overflow-wrap: anywhere; }
-    #theme-select, #search-revision-select, #search-asof { font: inherit; max-width: 100%; }
-    #settings p { gap: 0.5rem; flex-wrap: wrap; }
-    #settings p[hidden] { display: none; }
+    #settings-content { margin: 0.5rem 0 0; border: 1px solid #aeb7bd; padding: 0 1rem; }
+    #settings .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-width: 0; padding: 0.5rem 0; }
+    #settings .setting-label { flex: 0 0 9rem; margin: 0; font-weight: 700; }
+    #settings .revision-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; min-width: 0; }
+    #settings .revision-options label { display: inline-flex; grid-column: auto; align-items: center; gap: 0.375rem; margin: 0; font-weight: 400; white-space: nowrap; }
+    #settings .revision-date-choice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; max-width: 100%; }
+    #settings #search-asof { width: 9.5rem; }
+    #app-revision { min-width: 0; overflow-wrap: anywhere; }
+    #theme-select, #search-asof { font: inherit; max-width: 100%; }
+    @media (max-width: 36rem) {
+      #settings .setting-label { flex-basis: 6rem; }
+      #settings #theme-select { min-width: 0; }
+      #settings .revision-setting { align-items: flex-start; flex-direction: column; gap: 0.375rem; }
+      #settings .revision-setting .setting-label { flex-basis: auto; }
+      #settings .revision-options { align-items: stretch; flex-direction: column; gap: 0.25rem; width: max-content; max-width: 100%; margin-left: 0.75rem; }
+      #settings .revision-options > label { width: 100%; justify-content: flex-start; }
+      #settings .revision-date-choice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6rem, 9.5rem); align-items: center; width: 100%; }
+      #settings .revision-date-choice label { width: 100%; justify-content: flex-start; }
+      #settings #search-asof { width: 100%; min-width: 0; }
+    }
     #search-page form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
     #search-page label { grid-column: 1 / -1; font-weight: 700; }
     #search-query { flex: 1; min-width: 0; padding: 0.75rem; font: inherit; }
@@ -381,17 +394,27 @@
           <details id="settings">
             <summary>設定</summary>
             <div id="settings-content">
-              <p><label for="theme-select">テーマ</label><select id="theme-select">
-                <option value="system">端末の設定に合わせる</option>
+              <div class="setting-row">
+                <label class="setting-label" for="theme-select">テーマ</label><select id="theme-select">
+                <option value="system">端末の設定を参照</option>
                 <option value="light">ライト</option>
                 <option value="dark">ダーク</option>
-              </select></p>
-              <p><label for="search-revision-select">検索する改正履歴</label><select id="search-revision-select">
-                <option value="current">現時点</option>
-                <option value="date">特定の日付</option>
-              </select></p>
-              <p id="search-asof-row" hidden><label for="search-asof">検索基準日</label><input id="search-asof" type="date" disabled></p>
-              <p><strong>リビジョン</strong><code id="app-revision">development</code></p>
+                </select>
+              </div>
+              <div class="setting-row revision-setting">
+                <span class="setting-label" id="search-revision-label">検索基準日</span>
+                <div class="revision-options" role="radiogroup" aria-labelledby="search-revision-label">
+                  <label><input type="radio" name="search-revision" value="current" checked>現時点</label>
+                  <div class="revision-date-choice">
+                    <label><input id="search-revision-date" type="radio" name="search-revision" value="date">日付を指定</label>
+                    <input id="search-asof" type="date" aria-label="指定する日付" disabled>
+                  </div>
+                </div>
+              </div>
+              <div class="setting-row">
+                <strong class="setting-label">リビジョン</strong>
+                <code id="app-revision">development</code>
+              </div>
             </div>
           </details>
           <form id="law-search">

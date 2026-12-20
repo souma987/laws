@@ -3,20 +3,18 @@ const VALID_THEMES = ["system", "light", "dark"];
 const SEARCH_REVISION_KEY = "laws-search-revision";
 
 export function setupSearchRevision() {
-  const select = document.getElementById("search-revision-select");
+  const radios = document.querySelectorAll('input[name="search-revision"]');
   const date = document.getElementById("search-asof");
-  const row = document.getElementById("search-asof-row");
   const popularLinks = document.querySelectorAll("#popular-laws a");
   const originalHrefs = Array.from(popularLinks, link => link.getAttribute("href"));
   try {
     const saved = JSON.parse(localStorage.getItem(SEARCH_REVISION_KEY));
-    if (saved?.mode === "date") select.value = "date";
+    if (saved?.mode === "date") radios.forEach(radio => { radio.checked = radio.value === "date"; });
     if (typeof saved?.date === "string") date.value = saved.date;
   } catch (_) { /* Use the default when storage is unavailable. */ }
 
   function update() {
-    const enabled = select.value === "date";
-    row.hidden = !enabled;
+    const enabled = getSearchRevisionMode() === "date";
     date.disabled = !enabled;
     date.required = enabled;
     popularLinks.forEach((link, index) => {
@@ -28,10 +26,10 @@ export function setupSearchRevision() {
   function save() {
     update();
     try {
-      localStorage.setItem(SEARCH_REVISION_KEY, JSON.stringify({ mode: select.value, date: date.value }));
+      localStorage.setItem(SEARCH_REVISION_KEY, JSON.stringify({ mode: getSearchRevisionMode(), date: date.value }));
     } catch (_) { /* Keep the selection for this page. */ }
   }
-  select.addEventListener("change", save);
+  radios.forEach(radio => radio.addEventListener("change", save));
   date.addEventListener("input", update);
   date.addEventListener("change", save);
   popularLinks.forEach(link => link.addEventListener("click", event => {
@@ -45,8 +43,16 @@ export function setupSearchRevision() {
 }
 
 export function getSearchAsOf() {
-  return document.getElementById("search-revision-select").value === "date"
+  return getSearchRevisionMode() === "date"
     ? document.getElementById("search-asof").value : "";
+}
+
+export function isSearchDateMode() {
+  return getSearchRevisionMode() === "date";
+}
+
+function getSearchRevisionMode() {
+  return document.querySelector('input[name="search-revision"]:checked')?.value || "current";
 }
 
 export function setupTheme() {
