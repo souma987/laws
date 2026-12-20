@@ -111,6 +111,13 @@ function scrollRightPanelTo(target, behavior = "smooth") {
   return true;
 }
 
+function centerInScrollArea(scrollArea, target) {
+  if (!target) return;
+  const areaTop = scrollArea.getBoundingClientRect().top + scrollArea.clientTop;
+  const targetRect = target.getBoundingClientRect();
+  scrollArea.scrollTop += targetRect.top - areaTop + (targetRect.height - scrollArea.clientHeight) / 2;
+}
+
 function scrollActiveTocIntoView() {
   const panel = document.querySelector("#toc-panel");
   centerInScrollArea(panel, panel.querySelector('.toc-link[aria-current="location"]'));
@@ -656,6 +663,9 @@ async function loadAmendmentHistory(lawId, currentRevisionId, currentRevisionSta
       const empty = document.createElement("li");
       empty.textContent = "改正履歴はありません。";
       list.append(empty);
+    }
+    if (document.body.dataset.sheet === "amendment") {
+      centerInScrollArea(document.querySelector("#right-scroll"), list.querySelector(".current-amendment"));
     }
   } catch {
     const error = document.createElement("li");
