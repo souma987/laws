@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Law renderer fragment test</title>
+<div id="layout"><div id="left-rail" hidden><div id="toc"></div></div></div>
+<div id="content"></div>
+<pre id="result">Running</pre>
+<script type="module">
+  import { renderLaw } from "../js/law-renderer.js";
+
+  const article = number => ({
+    tag: "Article", attr: { Num: number }, children: [
+      { tag: "ArticleTitle", children: [`第${number}条`] },
+      { tag: "Paragraph", children: [{ tag: "ParagraphSentence", children: [
+        { tag: "Sentence", children: ["本文"] }
+      ] }] }
+    ]
+  });
+  const law = { tag: "Law", children: [
+    { tag: "MainProvision", children: Array.from({ length: 160 }, (_, i) => article(String(i + 1))) },
+    { tag: "SupplProvision", children: [article("1"), article("2_2")] },
+    { tag: "SupplProvision", children: [
+      { tag: "Chapter", attr: { Num: "1" }, children: [
+        { tag: "ChapterTitle", children: ["第一章 総則"] }, article("1"), article("2_2")
+      ] }
+    ] }
+  ] };
+
+  try {
+    const content = document.querySelector("#content");
+    const deferred = renderLaw(law, "", content, { deferArticles: true });
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const main = content.querySelector(".law-main-provision");
+    const provisions = content.querySelectorAll(".law-supplementary-provision");
+    for (const [id, parent] of [["a1", main], ["sp1-a1", provisions[0]], ["sp1-a2-2", provisions[0]],
+      ["sp2-a1", provisions[1]], ["sp2-a2-2", provisions[1]]]) {
+      assert(parent.contains(document.getElementById(id)), `${id} has the wrong target`);
+    }
+    for (const link of document.querySelectorAll(".toc-supplementary-provision a")) {
+      assert(document.getElementById(link.hash.slice(1))?.classList.contains("law-supplementary-provision"), "TOC link is broken");
+    }
+    deferred.finish();
+    const ids = [...content.querySelectorAll("[id]")].map(element => element.id);
+    assert(new Set(ids).size === ids.length, "duplicate IDs remain");
+    document.querySelector("#result").textContent = "PASS";
+  } catch (error) {
+    document.querySelector("#result").textContent = `FAIL: ${error.stack}`;
+  }
+</script>

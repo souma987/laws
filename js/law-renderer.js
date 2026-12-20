@@ -807,6 +807,11 @@ export function renderLaw(lawText, lawNumber, content, { deferLargeTables = fals
   makeTablesScrollable(content);
   content.querySelectorAll(".law-supplementary-provision").forEach((provision, index) => {
     provision.id = `sp${index + 1}`;
+    provision.querySelectorAll(".law-article[id]").forEach(article => {
+      if (article.closest(".law-supplementary-provision") === provision) {
+        article.id = `${provision.id}-${article.id}`;
+      }
+    });
   });
   return deferredContent;
 }
