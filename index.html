@@ -33,18 +33,44 @@
   }
   </script>
   <script>
-  if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js')
-      .then((registration) => {
-        console.log('ServiceWorker registered with scope:', registration.scope);
-      })
-      .catch((error) => {
-        console.error('ServiceWorker registration failed:', error);
-      });
+  (() => {
+    const isReader = Boolean(new URLSearchParams(location.search).get('id'));
+    const readerModules = ['js/law-reader.js', 'js/law-renderer.js'];
+    document.documentElement.classList.toggle('law-reader-page', isReader);
+
+    function hintModule(file, rel) {
+      const link = document.createElement('link');
+      link.rel = rel;
+      link.href = file;
+      if (rel === 'prefetch') {
+        link.crossOrigin = 'anonymous';
+        link.fetchPriority = 'low';
+      }
+      document.head.append(link);
+    }
+
+    hintModule('js/law-data.js', 'modulepreload');
+    for (const file of isReader ? readerModules : ['js/law-search.js']) {
+      hintModule(file, 'modulepreload');
+    }
+
+    window.addEventListener('load', async () => {
+      if ('serviceWorker' in navigator) {
+        try {
+          // The worker precaches both screens after the initial page load.
+          await navigator.serviceWorker.register('./sw.js');
+          return;
+        } catch (error) {
+          console.error('ServiceWorker registration failed:', error);
+        }
+      }
+      if (!isReader && !navigator.connection?.saveData) {
+        for (const file of readerModules) hintModule(file, 'prefetch');
+      }
     });
-  }
+  })();
   </script>
+  <script type="module" src="app.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; }
@@ -123,6 +149,10 @@
     #toc-list .toc-supplementary-provision .toc-link { grid-template-columns: var(--toc-number-width, 4em) minmax(0, 1fr); }
     #toc-list .toc-supplementary-provision .toc-link, #toc-list .toc-supplementary-provision .toc-number { font-weight: 400; }
     #law-main { min-width: 0; }
+    .law-reader-page #search-page,
+    .law-reader-page .search-title,
+    html:not(.law-reader-page) .reader-title,
+    html:not(.law-reader-page) #status:not(.error) { display: none; }
     #search-page { max-width: 48rem; margin: 4rem auto; }
     #search-page form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
     #search-page label { grid-column: 1 / -1; font-weight: 700; }
@@ -295,12 +325,12 @@
         </aside>
       </div>
       <div id="law-main">
-        <h1 id="title">いつでも法令閲覧</h1>
+        <h1 id="title"><span class="search-title">法令検索</span><span class="reader-title">いつでも法令閲覧</span></h1>
         <p id="status" role="status" aria-live="polite">読み込んでいます…</p>
-        <section id="search-page" hidden>
+        <section id="search-page">
           <form id="law-search">
             <label for="search-query">法令を検索</label>
-            <input id="search-query" type="search" name="keyword" placeholder="法令名、法令番号、法令ID" required>
+            <input id="search-query" type="search" name="search" placeholder="法令名、法令番号、法令ID" required>
             <button type="submit">検索</button>
           </form>
           <nav id="popular-laws" aria-label="主な法令">
@@ -318,7 +348,7 @@
           </nav>
           <p id="search-status" role="status" aria-live="polite"></p>
           <ol id="search-results"></ol>
-          <section id="view-history" aria-labelledby="view-history-heading">
+          <section id="view-history" aria-labelledby="view-history-heading" hidden>
             <section id="pinned-laws" aria-labelledby="pinned-laws-heading" hidden>
               <h2 id="pinned-laws-heading">固定した法令</h2>
               <ol id="pinned-laws-list"></ol>
@@ -367,6 +397,5 @@
         <button type="button" data-sheet-target="amendment" aria-controls="amendment-panel" aria-expanded="false">改正一覧</button>
       </nav>
     </div>
-  <script type="module" src="app.js"></script>
 </body>
 </html>

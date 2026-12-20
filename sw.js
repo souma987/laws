@@ -1,7 +1,9 @@
 // Service Workerの配置場所からベースパスを自動取得
 const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, '');
 const CACHE_PREFIX = `laws-pwa:${BASE_PATH}/:`;
-const CACHE_NAME = `${CACHE_PREFIX}v3`;
+// GitHub Pagesの配信成果物でのみ設定する。
+const DEPLOYMENT_ID = '';
+const CACHE_NAME = `${CACHE_PREFIX}${DEPLOYMENT_ID || 'v4'}`;
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 
 // キャッシュ対象のリソース
@@ -29,7 +31,10 @@ const CACHE_URLS = new Set(
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE.map((path) => new Request(path, { cache: 'reload' })));
+      return cache.addAll(ASSETS_TO_CACHE.map((path) => new Request(path, {
+        cache: 'reload',
+        priority: 'low'
+      })));
     }).then(() => self.skipWaiting())
   );
 });
@@ -48,7 +53,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-async function loadAsset(request, url) {
+async function loadAsset(event, url) {
   const cache = await caches.open(CACHE_NAME);
   if (!IS_LOCAL) {
     const cachedResponse = await cache.match(url);
@@ -57,7 +62,7 @@ async function loadAsset(request, url) {
 
   let response;
   try {
-    response = await fetch(request, IS_LOCAL ? { cache: 'reload' } : undefined);
+    response = await fetch(event.request, IS_LOCAL ? { cache: 'reload' } : undefined);
   } catch (error) {
     if (IS_LOCAL) {
       const cachedResponse = await cache.match(url);
@@ -67,9 +72,9 @@ async function loadAsset(request, url) {
   }
 
   if (response.status === 200 && response.type === 'basic') {
-    await cache.put(url, response.clone()).catch((error) => {
+    event.waitUntil(cache.put(url, response.clone()).catch((error) => {
       console.warn('Failed to cache asset:', url, error);
-    });
+    }));
   }
   return response;
 }
@@ -83,5 +88,5 @@ self.addEventListener('fetch', (event) => {
 
   if (!CACHE_URLS.has(cleanUrl)) return;
 
-  event.respondWith(loadAsset(event.request, cleanUrl));
+  event.respondWith(loadAsset(event, cleanUrl));
 });

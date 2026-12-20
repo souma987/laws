@@ -220,19 +220,23 @@ async function runSearch(query) {
   }
 }
 
+function directLawUrl(query) {
+  return /^[A-Za-z0-9]{15}/.test(query)
+    ? `?${new URLSearchParams({ id: query.toUpperCase() })}`
+    : null;
+}
+
 export function openLawSearch(params, setPageMetadata) {
   setPageMetadata("法令検索 | いつでも法令閲覧", "法令名や法令番号から日本の法令を検索し、条文と改正履歴を確認できます。パソコン、スマホ、アプリに対応しています。");
-  document.querySelector("#title").textContent = "法令検索";
-  document.querySelector("#status").hidden = true;
-  document.querySelector("#search-page").hidden = false;
   renderViewHistory();
 
   document.querySelector("#law-search").addEventListener("submit", async event => {
     event.preventDefault();
     const query = document.querySelector("#search-query").value.trim();
     if (!query) return;
-    if (/^[A-Za-z0-9]{15}/.test(query)) {
-      location.href = `?${new URLSearchParams({ id: query.toUpperCase() })}`;
+    const lawUrl = directLawUrl(query);
+    if (lawUrl) {
+      location.href = lawUrl;
       return;
     }
     const url = new URL(location.href);
@@ -244,6 +248,11 @@ export function openLawSearch(params, setPageMetadata) {
 
   const initialSearch = params.get("search");
   if (initialSearch) {
+    const lawUrl = directLawUrl(initialSearch);
+    if (lawUrl) {
+      location.replace(lawUrl);
+      return;
+    }
     document.querySelector("#search-query").value = initialSearch;
     runSearch(initialSearch);
   }

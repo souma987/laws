@@ -1,7 +1,6 @@
 import {
   REVISION_API,
   deleteCachedLawData,
-  fetchLawData,
   findLatestRevision,
   rememberLaw,
   setIndexedLatestRevision,
@@ -668,7 +667,7 @@ async function loadAmendmentHistory(lawId, currentRevisionId, currentRevisionSta
 let threshold = -1;
 function updateActiveTocItem() {
   const links = [...document.querySelectorAll("#toc-list .toc-link")];
-  
+
   if (threshold === -1) {
     const h3Sample = document.querySelector("h3");
 
@@ -706,7 +705,7 @@ function updateActiveTocItem() {
     const linkRect = active.getBoundingClientRect();
     const numberRect = number?.getBoundingClientRect();
     active.style.setProperty(
-      "--toc-active-line-left", 
+      "--toc-active-line-left",
       `${numberRect ? numberRect.left - linkRect.left : 0}px`
     );
 
@@ -719,7 +718,7 @@ function updateActiveTocItem() {
       if (textRects.length) headingRight = Math.max(...textRects.map(rect => rect.right));
     }
     active.style.setProperty(
-      "--toc-active-line-right", 
+      "--toc-active-line-right",
       `${headingRight === null ? 0 : linkRect.right - headingRight}px`
     );
   }
@@ -735,14 +734,14 @@ window.addEventListener("resize", () => {
   }, 250);
 });
 
-export async function openLawReader(lawId, setPageMetadata) {
+export async function openLawReader(lawId, pendingLawData, setPageMetadata) {
   const homeLink = document.querySelector("#home-link");
   homeLink.href = location.pathname;
   homeLink.hidden = false;
   document.querySelector("#mobile-home-link").href = location.pathname;
   mobileBar.hidden = false;
   try {
-    const data = await fetchLawData(lawId);
+    const data = await pendingLawData;
     if (data.error || !data.law_full_text) throw new Error(data.error?.message || "法令が見つかりませんでした。法令IDや法令番号を確認してください。");
     const title = data.revision_info?.law_title || data.law_full_text?.children?.[0]?.children?.[0] || "法令条文";
     const plainTitle = typeof title === "string" ? title : textOf(title);

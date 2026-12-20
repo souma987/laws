@@ -25,8 +25,11 @@ async function start() {
   const lawId = params.get("id");
   try {
     if (lawId) {
+      const pendingLawData = import("./js/law-data.js").then(({ fetchLawData }) => fetchLawData(lawId));
+      // The reader displays errors, including failures that occur before it finishes loading.
+      pendingLawData.catch(() => {});
       const { openLawReader } = await import("./js/law-reader.js");
-      await openLawReader(lawId, setPageMetadata);
+      await openLawReader(lawId, pendingLawData, setPageMetadata);
     } else {
       const { openLawSearch } = await import("./js/law-search.js");
       openLawSearch(params, setPageMetadata);
