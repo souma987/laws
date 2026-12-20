@@ -195,7 +195,13 @@
     #content .paragraph-indent,
     #content .paragraph-number { display: inline-block; width: 1.5em; }
     #content .law-list { margin: 0.75rem 0; padding: 0.65rem 0.8rem; border: 1px solid #aeb7bd; }
-    #content .law-table-frame { margin: 0.75rem 0; padding: 0.65rem 0.8rem; border: 1px solid #aeb7bd; }
+    #content .law-table-frame {
+      margin: 0.75rem 0;
+      padding: 0.65rem 0.8rem;
+      border: 1px solid #aeb7bd;
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto 10rem;
+    }
     #content .law-table { width: 100%; margin: 0.75rem 0; border-collapse: collapse; }
     #content .law-table-two-column { table-layout: fixed; }
     #content .law-table-two-column col { width: 50%; }
