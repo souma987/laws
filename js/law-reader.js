@@ -795,9 +795,9 @@ export async function openLawReader(lawId, pendingLawData, setPageMetadata, asof
       if (!isRevision && data.revision_info?.law_revision_id) {
         refreshIndexedRevision(lawId, data.law_info.law_id, asof, revisionId).then(revision => {
           if (revision.law_revision_id !== revisionId) {
-            if (confirm("表示する改正履歴の更新が見つかりました。再読み込みしますか？")) location.reload();
+            if (confirm("改正履歴の更新が見つかりました。再読み込みしますか？")) location.reload();
           } else if (revision.current_revision_status && revision.current_revision_status !== data.revision_info?.current_revision_status) {
-            if (confirm("施行状況の更新が見つかりました。再読み込みして最新の情報を表示しますか？")) {
+            if (confirm("施行状況の更新が見つかりました。再読み込みしますか？")) {
               deleteCachedLawData(revisionId).then(() => location.reload());
             }
           }
