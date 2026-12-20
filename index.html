@@ -169,7 +169,7 @@
     #pinned-laws-list .law-list-actions, #view-history-list .law-list-actions { display: flex; flex-shrink: 0; gap: 0.75rem; }
     #content { margin-top: 2rem; }
     #content .law-structure-part, #content .law-structure-chapter { scroll-margin-top: 0.5rem; }  /* in sync with sticky top */
-    #content .law-structure-section, #content .law-structure-subsection, #content .law-structure-division, #content .law-article { scroll-margin-top: var(--scroll-margin-offset, 60px); }  /* see updateActiveTocItem() */
+    #content .law-structure-section, #content .law-structure-subsection, #content .law-structure-division, #content .law-article { scroll-margin-top: var(--scroll-margin-offset, 60px); }  /* see updateTocThreshold() */
     #content .law-parenthetical { color: #667085; }
     #content .law-quotation, #content .law-quotation .law-parenthetical { color: #000; }
     #content section { margin: 1.5rem 0; }
@@ -221,6 +221,8 @@
     #content .law-table td.law-table-subitem-first { border-top: 1px solid #aeb7bd; }
     #content .law-table td.law-table-subitem-last { border-bottom: 1px solid #aeb7bd; }
     #content .law-table-subitem-list { margin: 0.35rem 0 0.35rem 0.75em; padding: 0.35rem 0.6rem; border: 1px solid #aeb7bd; }
+    #content .law-table-scroll,
+    #content .law-columns-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
     #content .law-table-scroll { margin: 0.75rem 0; }
     #content .law-table-frame .law-table-scroll { margin: 0; }
     #content .law-table-scroll .law-table { margin: 0; }
@@ -287,7 +289,7 @@
       #content h6 { font-size: 1rem; }
       #content .law-supplementary-heading { font-size: 1.1rem; }
       #content .law-table-scroll,
-      #content .law-columns-scroll { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; transform: scaleY(-1); }
+      #content .law-columns-scroll { -webkit-overflow-scrolling: touch; transform: scaleY(-1); }
       #content .law-table-scroll-inner,
       #content .law-columns-scroll-inner { width: max-content; min-width: 100%; max-width: 175%; transform: scaleY(-1); }
       #content .law-table-scroll-inner > .law-table-two-column { table-layout: auto; }
